@@ -5568,7 +5568,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       for (const o of saved) state.objects.push(o);
       state.dirty = true; buildPattern();
     });
-    t("overlap-cleanup", () => {
+t("overlap-cleanup", () => {
       const saved = state.objects.slice();
       state.objects.length = 0;
       state.objects.push({ kind: "fill", ring: [[-20, -15], [-20, 15], [5, 15], [5, -15]], color: "#c0392b", underlay: false, density: 0.6 });
