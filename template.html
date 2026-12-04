@@ -27,13 +27,14 @@
   #side { grid-area: side; background: var(--panel); border-right: 1px solid var(--line);
     padding: 10px; overflow-y: auto; }
   #canvaswrap { grid-area: canvas; position: relative; overflow: hidden; background: #10141a; }
-  canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
   #sim { grid-area: sim; background: var(--panel); border-top: 1px solid var(--line);
     display: flex; align-items: center; gap: 10px; padding: 8px 14px; flex-wrap: wrap; }
   h2 { font-size: 13px; color: var(--gold); margin: 14px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
   h2:first-child { margin-top: 0; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 7px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+    border-radius: 6px; padding: 10px 12px; cursor: pointer; font-family: inherit; font-size: 13px;
+    min-height: 38px; touch-action: manipulation; }
   button:hover { border-color: var(--accent); }
   button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
@@ -70,6 +71,48 @@
   #simprogress { flex: 1; min-width: 120px; }
   .hidden { display: none !important; }
   .note { color: var(--dim); font-size: 11px; margin-top: 6px; line-height: 1.6; }
+  #sidebtn { display: none; }
+  #worksheet { display: none; }
+  @media print {
+    html, body { background: #fff !important; }
+    #app, #help { display: none !important; }
+    #worksheet { display: block; direction: rtl; color: #111; background: #fff;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif; padding: 12mm; }
+    #worksheet h1 { font-size: 20px; margin: 0 0 2mm; }
+    #worksheet .wmeta { color: #444; font-size: 12px; margin-bottom: 6mm; }
+    #worksheet img { max-width: 90mm; border: 1px solid #999; }
+    #worksheet table { border-collapse: collapse; font-size: 13px; }
+    #worksheet td, #worksheet th { border: 1px solid #999; padding: 2mm 3mm; text-align: right; }
+    #worksheet .wsw { display: inline-block; width: 5mm; height: 5mm; border: 1px solid #555;
+      vertical-align: middle; margin-left: 2mm; }
+    #worksheet .wnote { color: #555; font-size: 11px; margin-top: 6mm; }
+  }
+  .filebtn { display: block; text-align: center; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-height: 38px;
+    cursor: pointer; font-size: 13px; touch-action: manipulation; }
+  .filebtn:active { border-color: var(--accent); }
+  .fname { color: var(--dim); font-size: 11px; display: block; margin-top: 2px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  header .hbtn { padding: 8px 10px; min-height: 34px; font-size: 12px; flex: none; }
+  #touchrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  @media (max-width: 900px) {
+    #app { grid-template-rows: 48px auto 1fr 110px; grid-template-columns: 1fr;
+      grid-template-areas: "top" "tools" "canvas" "sim"; }
+    header { padding: 0 8px; gap: 6px; overflow-x: auto; }
+    header .sub { display: none; }
+    #tools { border-left: none; border-bottom: 1px solid var(--line); padding: 6px 8px; overflow-x: auto; overflow-y: hidden; }
+    #tools h2, #tools .note { display: none; }
+    .toolgrid { display: flex; gap: 6px; }
+    .toolgrid button { white-space: nowrap; }
+    #touchrow { display: flex; margin-top: 6px; }
+    #touchrow button { white-space: nowrap; }
+    #side { position: fixed; top: 48px; bottom: 0; right: 0; width: min(340px, 88vw);
+      z-index: 40; transform: translateX(108%); transition: transform .2s ease;
+      box-shadow: 0 0 24px #000c; border-right: none; border-left: 1px solid var(--line); }
+    #side.open { transform: none; }
+    #sidebtn { display: inline-block; }
+    #stats { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -79,7 +122,10 @@
     <span class="sub">Tatreez Studio — تصميم ورقمنة التطريز والخياطة · يعمل دون إنترنت</span>
     <span class="spacer"></span>
     <span id="stats"></span>
-    <button id="helpbtn" style="flex:none">؟ مساعدة</button>
+    <button id="undobtn" class="hbtn" title="تراجع">↩ تراجع</button>
+    <button id="redobtn" class="hbtn" title="إعادة">↪ إعادة</button>
+    <button id="helpbtn" class="hbtn">؟ مساعدة</button>
+    <button id="sidebtn" class="hbtn">☰ اللوحة</button>
   </header>
 
   <div id="tools">
@@ -95,23 +141,39 @@
       <button data-tool="pan">تحريك العرض</button>
       <button data-tool="zoom">تكبير</button>
     </div>
-    <div class="note">رسم (غرزة/ساتان/تعبئة/صليبي/أبليكيه): انقر لإضافة النقاط، و«إدخال» أو نقرة مزدوجة للإنهاء. ساتان: ضلع أول «إدخال» ثم ضلع ثانٍ «إدخال». تحرير النقاط: اسحب نقطة، نقرة مزدوجة على ضلع تضيف نقطة، Delete يحذف أقرب نقطة. الاختصارات: Ctrl+Z تراجع، Ctrl+Y إعادة، V تحديد، E تحرير، R غرزة، S ساتان، F تعبئة، X صليبي، A أبليكيه.</div>
+    <div class="chk"><input type="checkbox" id="snapgrid"><span>التقط لشبكة ١ مم عند الرسم</span></div>
+    <div id="touchrow">
+      <button id="finishbtn">✓ إنهاء الرسم</button>
+      <button id="delvtxbtn">🗑 حذف نقطة</button>
+    </div>
+    <div class="note">رسم: انقر/المس لإضافة النقاط، نقرة مزدوجة أو «إنهاء الرسم» للإتمام. تحرير النقاط: اسحب نقطة، نقرة مزدوجة على ضلع تضيف نقطة، «حذف نقطة» يحذف أقرب نقطة لآخر لمسة. بإصبعين: قرص للتكبير وسحب للتحريك. لوحة المفاتيح: Ctrl+Z تراجع، Ctrl+Y إعادة، V/E/R/S/F/X/A أدوات.</div>
+
+    <h2>أشكال جاهزة (طوابع)</h2>
+    <div class="row">
+      <div><label>الشكل</label><select id="stampsel"></select></div>
+      <div><label>الحجم (مم)</label><input type="number" id="stampsize" value="35" min="6" max="280"></div>
+    </div>
+    <div class="row">
+      <div><label>أسلوب</label><select id="stampkind"><option value="fill">تعبئة</option><option value="contour">تعبئة محيطية</option><option value="autosatin">ساتان تلقائي</option><option value="outline">حدود</option><option value="cross">صليبي</option></select></div>
+      <div><label>&nbsp;</label><button id="stampadd" class="wide">أضف الشكل</button></div>
+    </div>
 
     <h2>صورة → رقمنة تلقائية</h2>
-    <input type="file" id="imgfile" accept="image/*">
+    <label class="filebtn">📷 اختر صورة…<input type="file" id="imgfile" accept="image/*" hidden></label><span class="fname" id="imgfile-name"></span>
     <div id="imgopts" class="hidden">
       <label>عرض التصميم (مم)</label>
       <input type="number" id="imgwidth" value="80" min="10" max="400">
       <label>عدد الألوان</label>
       <input type="number" id="imgcolors" value="4" min="1" max="12">
       <div class="chk"><input type="checkbox" id="imgskipbg" checked><span>تجاهل الخلفية البيضاء</span></div>
+      <div class="chk"><input type="checkbox" id="imgphoto"><span>وضع PhotoStitch (صور فوتوغرافية: ألوان أكثر، تفاصيل أصغر، فاتح أولًا ثم غامق)</span></div>
       <button id="analyze" class="wide">تحليل الصورة</button>
       <div id="regions"></div>
       <button id="addregions" class="wide primary hidden">أضف المناطق للمشروع</button>
     </div>
 
     <h2>استيراد متجهات SVG</h2>
-    <input type="file" id="svgfile" accept=".svg,image/svg+xml">
+    <label class="filebtn">📐 اختر ملف SVG…<input type="file" id="svgfile" accept=".svg,image/svg+xml" hidden></label><span class="fname" id="svgfile-name"></span>
     <div class="note">يستورد المسارات كغرز مستقيمة باللون الحالي.</div>
 
     <h2>حروف وكتابة (عربي)</h2>
@@ -120,7 +182,7 @@
     <select id="lfont"></select>
     <div class="row">
       <div><label>الحجم (مم)</label><input type="number" id="lsize" value="25" min="5" max="200"></div>
-      <div><label>النوع</label><select id="ltype"><option value="fill">تعبئة</option><option value="run">حدود</option></select></div>
+      <div><label>النوع</label><select id="ltype"><option value="satin">ساتان</option><option value="fill">تعبئة</option><option value="run">حدود</option></select></div>
     </div>
     <div class="row">
       <div><label>تباعد الحروف (مم)</label><input type="number" id="lspacing" value="0" min="-2" max="10" step="0.5"></div>
@@ -129,7 +191,7 @@
     <button id="ladd" class="wide primary">أضف النص</button>
 
     <h2>فتح ملف تطريز</h2>
-    <input type="file" id="desfile" accept=".dst,.exp,.jef,.pec,.pes,.vp3,.xxx">
+    <label class="filebtn">🧵 اختر ملف غرز…<input type="file" id="desfile" accept=".dst,.exp,.jef,.pec,.pes,.vp3,.xxx" hidden></label><span class="fname" id="desfile-name"></span>
   </div>
 
   <div id="canvaswrap">
@@ -164,6 +226,8 @@
     <input type="range" id="stitchlen" min="1" max="7" step="0.5" value="3">
     <label>زاوية التعبئة (درجة): <span id="angval"></span></label>
     <input type="range" id="fillangle" min="0" max="180" step="5" value="45">
+    <label>زاوية النهاية للمتدرجة (درجة): <span id="angendval"></span></label>
+    <input type="range" id="fillangleend" min="0" max="180" step="5" value="135">
     <label>تعويض الشد (مم): <span id="pcval"></span></label>
     <input type="range" id="pullcomp" min="0" max="1" step="0.05" value="0.2">
     <label>نمط التعبئة</label>
@@ -173,16 +237,68 @@
       <option value="zigzag">زجزاج</option>
       <option value="scallop">حراشف (صدفي)</option>
       <option value="diamond">معيّنات</option>
+      <option value="chevron">شيفرون (أسنان منشارية)</option>
+      <option value="rope">حبل مبروم</option>
+    </select>
+    <label>أسلوب التعبئة</label>
+    <select id="fillstyle">
+      <option value="tatami">تطريز مسطّح (Tatami)</option>
+      <option value="contour">محيطية (Contour — صفوف تتبع الشكل)</option>
+      <option value="gradient">متدرجة الزاوية (Gradient)</option>
+    </select>
+    <label>نمط الغرزة المستقيمة (للخطوط والحدود)</label>
+    <select id="runstyle">
+      <option value="single">عادية (غرزة واحدة)</option>
+      <option value="back">خلفية (Backstitch)</option>
+      <option value="triple">ثلاثية سميكة (Bean)</option>
     </select>
     <div class="row">
       <div><label>خلية الصليبي (مم)</label><input type="number" id="cellsize" value="2.2" min="0.8" max="8" step="0.1"></div>
       <div><label>إطار الأبليكيه (مم)</label><input type="number" id="appwidth" value="2.5" min="1" max="6" step="0.5"></div>
     </div>
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
+      <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
+      <label>لون المزج الثاني</label>
+      <input type="color" id="blendcolor" value="#ffffff">
     <div class="chk"><input type="checkbox" id="showstitches" checked><span>عرض الغرز (بدل الأشكال)</span></div>
+
+    <h2>الطوق (Hoop)</h2>
+    <select id="hoopsel"></select>
+
+    <h2>فحص التصميم</h2>
+    <div class="row">
+      <div><label>سرعة الآلة (غرزة/دقيقة)</label>
+      <select id="machspeed"><option>400</option><option selected>600</option><option>800</option><option>1000</option></select></div>
+    </div>
+    <div id="health" class="note" style="line-height:1.7"></div>
 
     <h2>العناصر</h2>
     <div id="objlist"></div>
+    <button id="explode" class="wide">حوّل المحدد إلى غرز خام (تحرير غرزة بغرزة)</button>
+
+    <h2>تحويلات (العنصر المحدد)</h2>
+    <div class="row">
+      <div><label>تكبير/تصغير %</label><input type="number" id="scalepct" value="110" min="20" max="400"></div>
+      <div><label>دوران (درجة)</label><input type="number" id="rotdeg" value="90" min="-360" max="360"></div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="xscale">تطبيق التكبير</button>
+      <button id="xrot">تدوير</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="xmirrorh">عكس أفقي ↔</button>
+      <button id="xmirrorv">عكس عمودي ↕</button>
+    </div>
+    <button id="xcenter" class="wide">توسيط العنصر في الطوق</button>
+    <div class="row" style="margin-top:6px">
+      <div><label>أطياف (عدد)</label><input type="number" id="echocount" value="3" min="1" max="12"></div>
+      <div><label>المسافة (مم)</label><input type="number" id="echospace" value="2" min="0.5" max="20" step="0.5"></div>
+    </div>
+    <button id="echobtn" class="wide">أضف أطياف حول العنصر المحدد (Echo)</button>
+    <button id="basting" class="wide">أضف إطار تثبيت (Basting) حول كل التصميم</button>
+    <button id="optcolors" class="wide">رتّب العناصر لتقليل تبديل اللون</button>
+    <button id="exppng" class="wide">صدّر معاينة التصميم PNG (للزبائن)</button>
+    <button id="worksheetbtn" class="wide">ورقة الإنتاج (طباعة / PDF)</button>
 
     <h2>تصدير (مقاس بالمليمتر)</h2>
     <div class="row">
@@ -198,6 +314,7 @@
     </div>
     <div class="note" id="verify">التحقق يتم بإعادة قراءة الملف بعد كتابته ومقارنة الغرز.</div>
     <div class="note">ملاحظة صدق: كل الصيغ تتحقق برمجيًا بإعادة القراءة، لكنها لم تُجرَّب بعد على آلة تطريز حقيقية. جرّب تصميمًا صغيرًا أولًا قبل مشروع كبير.</div>
+    <button id="exp-all" class="wide">تصدير كل الصيغ السبع دفعة واحدة</button>
     <button id="saveproj" class="wide">حفظ المشروع (JSON)</button>
     <input type="file" id="loadproj" accept=".json" style="margin-top:6px">
   </div>
@@ -216,13 +333,25 @@
 <div id="help" class="hidden">
   <div id="helpbox">
     <h2 style="margin-top:0">دليل سريع — استوديو التطريز</h2>
-    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A). ارسم بالنقر وأنهِ بـ«إدخال» أو نقرة مزدوجة. Escape يلغي الرسم.</p>
-    <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. Delete يحذف أقرب نقطة لآخر نقرة.</p>
+    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A). ارسم بالنقر أو اللمس وأنهِ بنقرة مزدوجة أو زر «إنهاء الرسم». Escape يلغي الرسم.</p>
+    <p><b>اللمس (هاتف/لوحي):</b> إصبع واحد يرسم ويحرك النقاط. إصبعان: قرص للتكبير وسحب لتحريك العرض. زر ☰ في الأعلى يفتح لوحة الإعدادات على الشاشات الصغيرة.</p>
+    <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. زر «حذف نقطة» (أو Delete) يحذف أقرب نقطة لآخر نقرة.</p>
     <p><b>تراجع/إعادة:</b> Ctrl+Z و Ctrl+Y (حتى ٥٠ خطوة). كل تغيير يُحفظ تلقائيًا في المتصفح ويُستعاد عند الفتح — احفظ نسخة JSON للأرشيف.</p>
     <p><b>الأبليكيه:</b> يرسم خط التحديد، توقف لوضع القماش، خط التثبيت، توقف للقص، ثم إطار ساتان. رتّب العناصر فهي تُخاط بنفس الترتيب.</p>
     <p><b>التصدير:</b> DST تاجيما · PES v1/v6 براذر · JEF جانومي · EXP ميلكو · VP3 فايكنغ/فاف · XXX سنجر. كل ملف يُتحقق بإعادة القراءة. جرّب على قماش أولًا — لم يُختبر على آلة حقيقية بعد.</p>
     <button id="helpclose" class="primary">إغلاق</button>
   </div>
+</div>
+<div id="worksheet">
+  <h1>ورقة إنتاج — استوديو التطريز</h1>
+  <div class="wmeta" id="wmeta"></div>
+  <table><tr>
+    <td><img id="wimg" alt="معاينة التصميم"></td>
+    <td><table id="wstats"></table></td>
+  </tr></table>
+  <h3>تسلسل الألوان</h3>
+  <table id="wcolors"></table>
+  <div class="wnote">ملاحظة: لم يُختبر هذا الملف على آلة حقيقية بعد من طرف المطوّر — جرّب عينة صغيرة أولًا وتأكد من الاتجاه والمقاسات قبل الإنتاج. الأوقات تقديرية.</div>
 </div>
 <!--APP-SCRIPT-->
 </body>
