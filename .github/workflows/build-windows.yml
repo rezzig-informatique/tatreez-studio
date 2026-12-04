@@ -1,85 +1,59 @@
 name: Build Windows portable exes
 
-# Two portable executables per release:
-#   tatreez-studio-<version>-win7-x64.exe      Electron 22.3.27 / Chromium 108 (last version with Windows 7 support)
-#   tatreez-studio-<version>-win10-11-x64.exe  current supported Electron
-# The app itself is plain HTML/JS/CSS written for Chromium 108, so it runs
-# unchanged on both.
-
 on:
   workflow_dispatch:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
 
 permissions:
   contents: write
 
 jobs:
-  win7:
-    name: Portable exe (Windows 7, Electron 22.3.27)
+  build:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suffix: win10-11 }
+          - { suffix: win7 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install (Electron pinned to 22.3.x by package.json)
+        with: { node-version: 20 }
+      - name: Install (Electron 22.3.27 for Win7 leg via package.json)
         run: npm install
+      - name: Swap to current Electron (Win10/11 leg)
+        if: matrix.suffix == 'win10-11'
+        run: npm install --no-save electron@33.4.11 electron-builder@24.13.3
       - name: Tests
         run: npm test
       - name: Bundle single-file app
         run: npm run build
       - name: Build portable exe
-        run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win7-x64.${ext}"
+        env: { TARGET_SUFFIX: ${{ matrix.suffix }} }
+        run: npx electron-builder --win portable --publish never
       - name: Checksums
         shell: bash
-        run: cd release && sha256sum *.exe | tee SHA256SUMS-win7.txt
+        run: cd release && sha256sum *.exe | tee SHA256SUMS-${{ matrix.suffix }}.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: tatreez-studio-win7
+          name: tatreez-studio-${{ matrix.suffix }}
           path: |
-            release/*-win7-x64.exe
-            release/SHA256SUMS-win7.txt
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          files: |
-            release/*-win7-x64.exe
-            release/SHA256SUMS-win7.txt
-          prerelease: true
+            release/*.exe
+            release/SHA256SUMS-*.txt
 
-  win10-11:
-    name: Portable exe (Windows 10/11, current Electron)
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Install
-        run: npm install
-      - name: Swap to current Electron
-        run: npm install --no-save electron@latest electron-builder@latest
-      - name: Tests
-        run: npm test
-      - name: Bundle single-file app
-        run: npm run build
-      - name: Build portable exe
-        run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win10-11-x64.${ext}"
-      - name: Checksums
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts }
+      - name: Publish release
         shell: bash
-        run: cd release && sha256sum *.exe | tee SHA256SUMS-win10-11.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tatreez-studio-win10-11
-          path: |
-            release/*-win10-11-x64.exe
-            release/SHA256SUMS-win10-11.txt
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
-        with:
-          files: |
-            release/*-win10-11-x64.exe
-            release/SHA256SUMS-win10-11.txt
-          prerelease: true
+        run: |
+          files=$(find artifacts -name '*.exe' -o -name 'SHA256SUMS-*.txt')
+          gh release upload "${{ github.ref_name }}" $files --clobber || gh release create "${{ github.ref_name }}" $files --prerelease --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
