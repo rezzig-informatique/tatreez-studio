@@ -1,0 +1,36 @@
+{
+  "name": "tatreez-studio",
+  "version": "0.2.0",
+  "description": "Tatreez Studio - Arabic embroidery and sewing design software (offline, own code)",
+  "author": "Fateh Rezzig",
+  "license": "MIT",
+  "main": "electron/main.js",
+  "scripts": {
+    "test": "node --test",
+    "build": "node build.cjs",
+    "sample": "node tools/sample.cjs",
+    "start": "npm run build && electron .",
+    "pack:win7": "npm run build && electron-builder --win portable \"-c.artifactName=tatreez-studio-${version}-win7-x64.${ext}\"",
+    "pack:win10-11": "npm run build && electron-builder --win portable \"-c.artifactName=tatreez-studio-${version}-win10-11-x64.${ext}\""
+  },
+  "devDependencies": {
+    "electron": "^22.3.27",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "dz.rezzig.tatreez",
+    "productName": "Tatreez Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/tatreez-studio.html",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    }
+  }
+}

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استوديو التطريز — Tatreez Studio</title>
+<style>
+  :root {
+    --bg: #14181f; --panel: #1d232e; --panel2: #232b38; --line: #333d4d;
+    --text: #e8edf3; --dim: #93a1b3; --accent: #e8552f; --accent2: #2fa36b;
+    --gold: #d9a441;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif; font-size: 14px; }
+  #app { display: grid; height: 100vh;
+    grid-template-rows: 48px 1fr 96px;
+    grid-template-columns: 250px 1fr 300px;
+    grid-template-areas: "top top top" "tools canvas side" "sim sim sim"; }
+  header { grid-area: top; display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line); padding: 0 14px; }
+  header h1 { font-size: 17px; margin: 0; color: var(--gold); }
+  header .sub { color: var(--dim); font-size: 12px; }
+  header .spacer { flex: 1; }
+  #tools { grid-area: tools; background: var(--panel); border-left: 1px solid var(--line);
+    padding: 10px; overflow-y: auto; }
+  #side { grid-area: side; background: var(--panel); border-right: 1px solid var(--line);
+    padding: 10px; overflow-y: auto; }
+  #canvaswrap { grid-area: canvas; position: relative; overflow: hidden; background: #10141a; }
+  canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #sim { grid-area: sim; background: var(--panel); border-top: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; padding: 8px 14px; flex-wrap: wrap; }
+  h2 { font-size: 13px; color: var(--gold); margin: 14px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+  h2:first-child { margin-top: 0; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+  button:hover { border-color: var(--accent); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  button.wide { width: 100%; margin-top: 6px; }
+  .toolgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  label { display: block; color: var(--dim); font-size: 12px; margin: 8px 0 3px; }
+  input[type=text], input[type=number], select { width: 100%; background: var(--bg);
+    border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 6px 8px; font-family: inherit; }
+  input[type=color] { width: 100%; height: 30px; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 2px; }
+  input[type=range] { width: 100%; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > * { flex: 1; }
+  .obj { display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px solid var(--line);
+    border-radius: 6px; margin-bottom: 5px; cursor: pointer; background: var(--panel2); }
+  .obj.sel { border-color: var(--accent); }
+  .obj .sw { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #0006; flex: none; }
+  .obj .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .obj button { padding: 2px 6px; font-size: 11px; }
+  #msg { position: absolute; bottom: 10px; right: 10px; left: 10px; pointer-events: none;
+    display: flex; justify-content: center; }
+  #msg span { background: #000c; border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 12px; color: var(--text); max-width: 90%; }
+  #stats { color: var(--dim); font-size: 12px; }
+  .chk { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--dim); font-size: 12px; }
+  .chk input { width: auto; }
+  .region { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; }
+  .region select { padding: 3px; font-size: 12px; }
+  #chart { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; margin-top: 6px; }
+  #chart .csw { aspect-ratio: 1; border-radius: 3px; border: 1px solid #0008; cursor: pointer; }
+  #chart .csw:hover { outline: 2px solid var(--gold); }
+  #simprogress { flex: 1; min-width: 120px; }
+  .hidden { display: none !important; }
+  .note { color: var(--dim); font-size: 11px; margin-top: 6px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🪡 استوديو التطريز</h1>
+    <span class="sub">Tatreez Studio — تصميم ورقمنة التطريز والخياطة · يعمل دون إنترنت</span>
+    <span class="spacer"></span>
+    <span id="stats"></span>
+  </header>
+
+  <div id="tools">
+    <h2>الأدوات</h2>
+    <div class="toolgrid">
+      <button data-tool="select" class="on">تحديد</button>
+      <button data-tool="edit">تحرير النقاط</button>
+      <button data-tool="run">غرزة مستقيمة</button>
+      <button data-tool="satin">عمود ساتان</button>
+      <button data-tool="fill">تعبئة (مضلع)</button>
+      <button data-tool="pan">تحريك العرض</button>
+      <button data-tool="zoom">تكبير</button>
+    </div>
+    <div class="note">غرزة مستقيمة/ساتان/تعبئة: انقر لإضافة النقاط، و«إدخال» أو نقرة مزدوجة للإنهاء. ساتان: ارسم الضلع الأول، «إدخال»، ثم الضلع الثاني، «إدخال». تحرير النقاط: حدّد عنصرًا ثم اسحب أي نقطة من نقاطه.</div>
+
+    <h2>صورة → رقمنة تلقائية</h2>
+    <input type="file" id="imgfile" accept="image/*">
+    <div id="imgopts" class="hidden">
+      <label>عرض التصميم (مم)</label>
+      <input type="number" id="imgwidth" value="80" min="10" max="400">
+      <label>عدد الألوان</label>
+      <input type="number" id="imgcolors" value="4" min="1" max="12">
+      <div class="chk"><input type="checkbox" id="imgskipbg" checked><span>تجاهل الخلفية البيضاء</span></div>
+      <button id="analyze" class="wide">تحليل الصورة</button>
+      <div id="regions"></div>
+      <button id="addregions" class="wide primary hidden">أضف المناطق للمشروع</button>
+    </div>
+
+    <h2>استيراد متجهات SVG</h2>
+    <input type="file" id="svgfile" accept=".svg,image/svg+xml">
+    <div class="note">يستورد المسارات كغرز مستقيمة باللون الحالي.</div>
+
+    <h2>حروف وكتابة (عربي)</h2>
+    <input type="text" id="ltext" placeholder="اكتب النص هنا…" value="تطريز">
+    <label>الخط</label>
+    <select id="lfont"></select>
+    <div class="row">
+      <div><label>الحجم (مم)</label><input type="number" id="lsize" value="25" min="5" max="200"></div>
+      <div><label>النوع</label><select id="ltype"><option value="fill">تعبئة</option><option value="run">حدود</option></select></div>
+    </div>
+    <div class="row">
+      <div><label>تباعد الحروف (مم)</label><input type="number" id="lspacing" value="0" min="-2" max="10" step="0.5"></div>
+      <div><label>&nbsp;</label><div class="chk" style="margin:0"><input type="checkbox" id="lbold"><span>عريض</span></div></div>
+    </div>
+    <button id="ladd" class="wide primary">أضف النص</button>
+
+    <h2>فتح ملف تطريز</h2>
+    <input type="file" id="desfile" accept=".dst,.exp,.jef,.pec,.pes,.vp3,.xxx">
+  </div>
+
+  <div id="canvaswrap">
+    <canvas id="cv"></canvas>
+    <div id="msg" class="hidden"><span></span></div>
+  </div>
+
+  <div id="side">
+    <h2>اللون الحالي</h2>
+    <input type="color" id="curcolor" value="#e8552f">
+
+    <h2>لوحات الخيوط (خرائط الألوان)</h2>
+    <select id="chartsel">
+      <option value="PEC">Brother PEC (65 لونًا)</option>
+      <option value="JEF">Janome JEF (79 لونًا)</option>
+    </select>
+    <div id="chart"></div>
+    <div class="note" id="chartname">انقر لونًا لاعتماده كلون حالي — يُطبَّق على العنصر المحدد إن وُجد.</div>
+
+    <h2>إعدادات الغرز (للعنصر المحدد)</h2>
+    <label>نوع القماش (قيم مبدئية جاهزة)</label>
+    <div class="row" style="flex-wrap:wrap;gap:4px">
+      <button data-preset="cotton">قطن</button>
+      <button data-preset="denim">جينز</button>
+      <button data-preset="terry">فوطة</button>
+      <button data-preset="leather">جلد</button>
+      <button data-preset="silk">حرير</button>
+    </div>
+    <label>الكثافة — المسافة بين الصفوف (مم): <span id="densval"></span></label>
+    <input type="range" id="density" min="0.2" max="1.5" step="0.05" value="0.4">
+    <label>طول الغرزة الأقصى (مم): <span id="slenval"></span></label>
+    <input type="range" id="stitchlen" min="1" max="7" step="0.5" value="3">
+    <label>زاوية التعبئة (درجة): <span id="angval"></span></label>
+    <input type="range" id="fillangle" min="0" max="180" step="5" value="45">
+    <label>تعويض الشد (مم): <span id="pcval"></span></label>
+    <input type="range" id="pullcomp" min="0" max="1" step="0.05" value="0.2">
+    <label>نمط التعبئة</label>
+    <select id="motif">
+      <option value="none">عادي (تطريز مسطّح)</option>
+      <option value="wave">موجة</option>
+      <option value="zigzag">زجزاج</option>
+    </select>
+    <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
+    <div class="chk"><input type="checkbox" id="showstitches" checked><span>عرض الغرز (بدل الأشكال)</span></div>
+
+    <h2>العناصر</h2>
+    <div id="objlist"></div>
+
+    <h2>تصدير (مقاس بالمليمتر)</h2>
+    <div class="row">
+      <button id="exp-dst">DST</button>
+      <button id="exp-pes">PES v1</button>
+      <button id="exp-pes6">PES v6</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="exp-jef">JEF</button>
+      <button id="exp-exp">EXP</button>
+      <button id="exp-vp3">VP3</button>
+      <button id="exp-xxx">XXX</button>
+    </div>
+    <div class="note" id="verify">التحقق يتم بإعادة قراءة الملف بعد كتابته ومقارنة الغرز.</div>
+    <div class="note">ملاحظة صدق: كل الصيغ تتحقق برمجيًا بإعادة القراءة، لكنها لم تُجرَّب بعد على آلة تطريز حقيقية. جرّب تصميمًا صغيرًا أولًا قبل مشروع كبير.</div>
+    <button id="saveproj" class="wide">حفظ المشروع (JSON)</button>
+    <input type="file" id="loadproj" accept=".json" style="margin-top:6px">
+  </div>
+
+  <div id="sim">
+    <button id="simplay">▶ محاكاة</button>
+    <label style="margin:0">السرعة</label>
+    <input type="range" id="simspeed" min="1" max="50" value="12" style="width:110px;flex:none">
+    <input type="range" id="simprogress" min="0" max="1000" value="1000">
+    <span id="simlabel" class="sub"></span>
+    <span class="sub">القفزات تظهر متقطعة · الطوق ١٠٠×١٠٠ مم</span>
+  </div>
+</div>
+<!--APP-SCRIPT-->
+</body>
+</html>
