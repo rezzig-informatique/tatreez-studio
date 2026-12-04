@@ -1,0 +1,85 @@
+name: Build Windows portable exes
+
+# Two portable executables per release:
+#   tatreez-studio-<version>-win7-x64.exe      Electron 22.3.27 / Chromium 108 (last version with Windows 7 support)
+#   tatreez-studio-<version>-win10-11-x64.exe  current supported Electron
+# The app itself is plain HTML/JS/CSS written for Chromium 108, so it runs
+# unchanged on both.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  win7:
+    name: Portable exe (Windows 7, Electron 22.3.27)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (Electron pinned to 22.3.x by package.json)
+        run: npm install
+      - name: Tests
+        run: npm test
+      - name: Bundle single-file app
+        run: npm run build
+      - name: Build portable exe
+        run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win7-x64.${ext}"
+      - name: Checksums
+        shell: bash
+        run: cd release && sha256sum *-win7-x64.exe | tee SHA256SUMS-win7.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tatreez-studio-win7
+          path: |
+            release/*-win7-x64.exe
+            release/SHA256SUMS-win7.txt
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*-win7-x64.exe
+            release/SHA256SUMS-win7.txt
+
+  win10-11:
+    name: Portable exe (Windows 10/11, current Electron)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install
+        run: npm install
+      - name: Swap to current Electron
+        run: npm install --no-save electron@latest electron-builder@latest
+      - name: Tests
+        run: npm test
+      - name: Bundle single-file app
+        run: npm run build
+      - name: Build portable exe
+        run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win10-11-x64.${ext}"
+      - name: Checksums
+        shell: bash
+        run: cd release && sha256sum *-win10-11-x64.exe | tee SHA256SUMS-win10-11.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tatreez-studio-win10-11
+          path: |
+            release/*-win10-11-x64.exe
+            release/SHA256SUMS-win10-11.txt
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/*-win10-11-x64.exe
+            release/SHA256SUMS-win10-11.txt
