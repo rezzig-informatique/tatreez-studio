@@ -6,8 +6,10 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 - **Auto-digitizing from images:** k-means color reduction, component boundary tracing (Moore tracing + Douglas-Peucker), **hole detection inside regions** (rings, donuts) preserved in the stitches, and a suggested stitch type per region: fill, **auto-satin for thin shapes**, outline only, or skip.
 - **Auto-satin columns:** converts any thin stroke (stem, crescent, thick line) into a variable-width satin column via rungs perpendicular to the shape's axis, with long-stitch splitting.
-- **Manual digitizing:** running stitch, satin columns from two rails, tatami fill polygons, outlines — with **drag vertex editing**: select an object, switch to the edit tool, drag any point, stitches rebuild instantly.
-- **Motif fills:** plain, wave, or zigzag patterned fill rows, per object.
+- **Manual digitizing:** running stitch, satin columns from two rails, tatami fill polygons, outlines — with **drag vertex editing**: drag any point, double-click an edge to insert a point, Delete removes one. Full **undo/redo** (Ctrl+Z / Ctrl+Y, 50 steps), **autosave** to browser storage with restore on open, object reorder/duplicate, zoom-to-fit, cursor readout, and a built-in help overlay.
+- **Motif fills:** plain, wave, zigzag, scallop, or diamond patterned fill rows, per object.
+- **Cross-stitch:** turns any polygon into X cells on a grid with adjustable cell size, with clean jumps between rows.
+- **Appliqué:** one object emits the full sequence: placement run, stop, tackdown run, stop, adjustable-width satin cover.
 - **Arabic lettering:** any system font, **adjustable letter spacing**, bold option, text to fill or outline stitches; Arabic shaping via the browser engine.
 - **SVG import** (paths sampled to runs).
 - **Real stitch parameters:** density (row spacing), max stitch length, fill angle, pull compensation, underlay (edge walk + light zigzag), automatic splitting of over-long satin stitches, trim insertion on long jumps.
@@ -30,9 +32,9 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 ## Honest status
 
-- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**29 automated tests** covering all 7 formats, stitch generation, auto-satin, holes and motif fills). They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
+- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**38 automated tests** covering all 7 formats, stitch generation, auto-satin, holes, motif fills, cross-stitch and appliqué), **plus an in-app interaction self-test** (`?selftest=1`) that builds a design, exports and re-reads all 7 formats, and exercises undo, vertex editing, presets and autosave inside the real browser. They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
 - Auto-digitizing is assistive: complex images still need human judgment on density and angles.
-- The program covers real digitizing fundamentals (fills, satin, lettering, machine formats) but is not a full Wilcom replacement: no dedicated cross-stitch yet, no PhotoStitch, no 3D fabric simulation.
+- The program covers real digitizing fundamentals (fills, satin, lettering, machine formats) but is not a full Wilcom replacement: no PhotoStitch yet, no 3D fabric simulation, no vector font library.
 
 ## Open-source studied
 
@@ -58,7 +60,7 @@ The app is plain HTML/JS/CSS written for Chromium 108, so it runs unchanged on b
 
 ```bash
 npm install        # tooling only; the app itself has zero dependencies
-npm test           # 29 tests: 7 formats, stitch generation, auto-digitizing, auto-satin
+npm test           # 38 tests: 7 formats, stitch generation, auto-digitizing, auto-satin, cross-stitch
 npm run build      # bundles dist/tatreez-studio.html (single file)
 npm run sample     # generates a demo design, exports all 7 formats, verifies by re-reading
 npm start          # run the desktop app locally
@@ -70,8 +72,9 @@ Layout: small modules in `src/` (stitch model, geometry, stitch generation, auto
 ## Roadmap ideas
 
 - More motif patterns (geometric shapes, repeating library patterns).
-- Grid cross-stitch.
-- Appliqué steps (placement/cut/cover) as distinct commands.
 - A library of ready vector embroidery fonts (direct satin instead of raster).
 - Single-stitch editing (insert/delete one stitch), not only vertices.
+- PhotoStitch.
 - Multi-language UI.
+
+Full Arabic user guide: [docs/USERGUIDE.ar.md](docs/USERGUIDE.ar.md)

@@ -56,6 +56,9 @@
     display: flex; justify-content: center; }
   #msg span { background: #000c; border: 1px solid var(--line); border-radius: 6px;
     padding: 6px 12px; color: var(--text); max-width: 90%; }
+  #help { position: fixed; inset: 0; background: #000a; z-index: 50; display: flex; align-items: center; justify-content: center; }
+  #helpbox { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    max-width: 560px; max-height: 80vh; overflow-y: auto; padding: 18px 22px; line-height: 1.8; font-size: 13px; }
   #stats { color: var(--dim); font-size: 12px; }
   .chk { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--dim); font-size: 12px; }
   .chk input { width: auto; }
@@ -76,6 +79,7 @@
     <span class="sub">Tatreez Studio — تصميم ورقمنة التطريز والخياطة · يعمل دون إنترنت</span>
     <span class="spacer"></span>
     <span id="stats"></span>
+    <button id="helpbtn" style="flex:none">؟ مساعدة</button>
   </header>
 
   <div id="tools">
@@ -86,10 +90,12 @@
       <button data-tool="run">غرزة مستقيمة</button>
       <button data-tool="satin">عمود ساتان</button>
       <button data-tool="fill">تعبئة (مضلع)</button>
+      <button data-tool="cross">تطريز صليبي</button>
+      <button data-tool="applique">أبليكيه</button>
       <button data-tool="pan">تحريك العرض</button>
       <button data-tool="zoom">تكبير</button>
     </div>
-    <div class="note">غرزة مستقيمة/ساتان/تعبئة: انقر لإضافة النقاط، و«إدخال» أو نقرة مزدوجة للإنهاء. ساتان: ارسم الضلع الأول، «إدخال»، ثم الضلع الثاني، «إدخال». تحرير النقاط: حدّد عنصرًا ثم اسحب أي نقطة من نقاطه.</div>
+    <div class="note">رسم (غرزة/ساتان/تعبئة/صليبي/أبليكيه): انقر لإضافة النقاط، و«إدخال» أو نقرة مزدوجة للإنهاء. ساتان: ضلع أول «إدخال» ثم ضلع ثانٍ «إدخال». تحرير النقاط: اسحب نقطة، نقرة مزدوجة على ضلع تضيف نقطة، Delete يحذف أقرب نقطة. الاختصارات: Ctrl+Z تراجع، Ctrl+Y إعادة، V تحديد، E تحرير، R غرزة، S ساتان، F تعبئة، X صليبي، A أبليكيه.</div>
 
     <h2>صورة → رقمنة تلقائية</h2>
     <input type="file" id="imgfile" accept="image/*">
@@ -165,7 +171,13 @@
       <option value="none">عادي (تطريز مسطّح)</option>
       <option value="wave">موجة</option>
       <option value="zigzag">زجزاج</option>
+      <option value="scallop">حراشف (صدفي)</option>
+      <option value="diamond">معيّنات</option>
     </select>
+    <div class="row">
+      <div><label>خلية الصليبي (مم)</label><input type="number" id="cellsize" value="2.2" min="0.8" max="8" step="0.1"></div>
+      <div><label>إطار الأبليكيه (مم)</label><input type="number" id="appwidth" value="2.5" min="1" max="6" step="0.5"></div>
+    </div>
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
     <div class="chk"><input type="checkbox" id="showstitches" checked><span>عرض الغرز (بدل الأشكال)</span></div>
 
@@ -196,7 +208,20 @@
     <input type="range" id="simspeed" min="1" max="50" value="12" style="width:110px;flex:none">
     <input type="range" id="simprogress" min="0" max="1000" value="1000">
     <span id="simlabel" class="sub"></span>
+    <button id="zoomfit">ملاءمة العرض</button>
+    <span id="cursorpos" class="sub"></span>
     <span class="sub">القفزات تظهر متقطعة · الطوق ١٠٠×١٠٠ مم</span>
+  </div>
+</div>
+<div id="help" class="hidden">
+  <div id="helpbox">
+    <h2 style="margin-top:0">دليل سريع — استوديو التطريز</h2>
+    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A). ارسم بالنقر وأنهِ بـ«إدخال» أو نقرة مزدوجة. Escape يلغي الرسم.</p>
+    <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. Delete يحذف أقرب نقطة لآخر نقرة.</p>
+    <p><b>تراجع/إعادة:</b> Ctrl+Z و Ctrl+Y (حتى ٥٠ خطوة). كل تغيير يُحفظ تلقائيًا في المتصفح ويُستعاد عند الفتح — احفظ نسخة JSON للأرشيف.</p>
+    <p><b>الأبليكيه:</b> يرسم خط التحديد، توقف لوضع القماش، خط التثبيت، توقف للقص، ثم إطار ساتان. رتّب العناصر فهي تُخاط بنفس الترتيب.</p>
+    <p><b>التصدير:</b> DST تاجيما · PES v1/v6 براذر · JEF جانومي · EXP ميلكو · VP3 فايكنغ/فاف · XXX سنجر. كل ملف يُتحقق بإعادة القراءة. جرّب على قماش أولًا — لم يُختبر على آلة حقيقية بعد.</p>
+    <button id="helpclose" class="primary">إغلاق</button>
   </div>
 </div>
 <!--APP-SCRIPT-->
