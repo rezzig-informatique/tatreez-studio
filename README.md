@@ -1,18 +1,19 @@
 # Tatreez Studio
 
-Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
-
-# Tatreez Studio
-
-Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
 
 ## Screenshots / لقطات
 
 | | |
 |---|---|
-| ![Editor v2.5: Arabic tools and stitch simulation / المحرر](docs/screenshots/ui-v2.5.png) | ![Design demo / عرض تصميم](docs/screenshots/demo-v2.5.png) |
-| ![Editor: design, Arabic tools / المحرر](docs/screenshots/editor.png) | ![Ready shapes and fills / أشكال جاهزة وتعبئة](docs/screenshots/demo.png) |
-| ![Mobile layout / واجهة الهاتف](docs/screenshots/mobile.png) | |
+| ![Editor v2.7: Arabic tools and stitch simulation / المحرر](docs/screenshots/app-v2.7.0-ui.png) | ![Design demo v2.7 / عرض تصميم](docs/screenshots/app-v2.7.0-demo.png) |
+| ![Mobile layout v2.7 / واجهة الهاتف](docs/screenshots/app-v2.7.0-mobile.png) | ![Editor v2.5 / المحرر](docs/screenshots/ui-v2.5.png) |
+
+
+Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
+
+# Tatreez Studio
+
+Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
 
 ## Features
 
@@ -55,6 +56,8 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 - **Short-stitch cleanup on import:** every opened stitch file (DST/EXP/JEF/PEC/PES/VP3/XXX) passes through a filter that drops stitches under 0.4 mm — the top cause of needle and thread breaks in downloaded designs. The open toast reports how many were removed; lock stitches (0.6 mm) and tacking are unaffected.
 - **Satin Smart Corners:** automatic detection of sharp bends in a satin column (over 40° across a 3 mm window) and mitring: inner-rail penetrations converge into the corner point and the stitches fan out of it — removes the bunched short stitches at the turn (27% fewer in our measurement), Wilcom-style. Works with pull compensation and underlay, toggleable in settings. Known limit: if the two rails' corner points are far out of alignment the fan triangle widens — keep corner points aligned.
 - **Short Stitching at narrow fill ends:** in tapered fill sections (rows narrower than 6 mm) stitches lengthen automatically up to 2.5x the nominal length, so narrow rows collapse into fewer, longer stitches instead of bunched short ones — the Wilcom Short Stitching idea. Measured on a tapered triangle: 12% fewer penetrations in the tip zone, wide areas completely unchanged. On by default, toggleable in settings. Underlay and motif fills are unaffected.
+- **Fill row Offset Fraction:** alternate fill rows shift their penetrations by a quarter or half stitch so rows interleave like brickwork instead of stacking into visible columns — Wilcom's tatami Offset Fraction. Measured: 84% fewer between-row alignments with identical stitch count and full edge coverage. Three settings: none / quarter / half stitch (default). Underlay is not offset.
+- **Closest-point sequencing + trim threshold:** the "arrange objects" button no longer just groups colors — it orders the objects inside each color group by greedy nearest neighbor (each object's entry closest to the previous exit), shortening the jump path between objects, Wilcom Closest-Point style. The jump-to-trim threshold is now adjustable in settings (jumps longer than it get a trim, default 5 mm) and is honored per object. The first object of each color stays fixed and color first-appearance order is preserved.
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.
