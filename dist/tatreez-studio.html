@@ -283,6 +283,7 @@
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
     <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
     <div class="chk"><input type="checkbox" id="smartcorners" checked><span>زوايا ذكية للساتان — تمييل الزوايا الحادة (Smart Corners)</span></div>
+    <div class="chk"><input type="checkbox" id="shortstitch" checked><span>تباعد الغرز في الأجزاء الضيقة من التعبئة (Short Stitching)</span></div>
       <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
       <label>لون المزج الثاني</label>
       <input type="color" id="blendcolor" value="#ffffff">
@@ -890,6 +891,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     tieLen: 0.6,         // mm length of each lock stitch
     smartCorners: true,  // mitre sharp satin bends (fan into the inner corner)
     cornerAngle: 40,     // degrees of bend that counts as a corner
+    shortStitching: true, // space out fill stitches in narrow areas (Wilcom short stitching)
+    shortWidth: 6.0,     // mm: fill rows narrower than this get longer stitches
   };
 
   /* Fabric presets (starting points; tune per design). */
@@ -1057,7 +1060,12 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         if (o.motif && o.motif !== "none") {
           pts = motifPoints(A, B, o, row);
         } else {
-          const n = Math.max(1, Math.ceil(L / o.stitchLength));
+          // Short stitching: in narrow parts of the fill, lengthen stitches
+          // (up to 2.5x at a point) so penetrations do not bunch at the ends;
+          // round() here lets a narrow row collapse to fewer, longer stitches.
+          const narrow = !isUnderlay && o.shortStitching && L < o.shortWidth;
+          const effLen = narrow ? o.stitchLength * Math.min(2.5, 2 - L / o.shortWidth) : o.stitchLength;
+          const n = Math.max(1, narrow ? Math.round(L / effLen) : Math.ceil(L / effLen));
           pts = [];
           for (let k = 0; k <= n; k++) pts.push([A[0] + ((B[0] - A[0]) * k) / n, A[1] + ((B[1] - A[1]) * k) / n]);
         }
@@ -3379,6 +3387,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       seqSpacing: o.seqSpacing != null ? o.seqSpacing : num("seqspacing"),
       seqFix: o.seqFix != null ? o.seqFix : $("seqfix").value,
       smartCorners: o.smartCorners != null ? o.smartCorners : ($("smartcorners") ? $("smartcorners").checked : true),
+      shortStitching: o.shortStitching != null ? o.shortStitching : ($("shortstitch") ? $("shortstitch").checked : true),
     });
   }
 
@@ -4880,6 +4889,12 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     state.objects.push({ kind: "satin", railA: [[10, -5], [25, 15], [40, -5]], railB: [[10, -12], [25, 5], [40, -12]], color: "#4a8fe7" });
     fit();
   }
+  if (/[?&]wedge=1/.test(location.search)) { // screenshot staging: short stitching at narrow fill ends
+    state.objects.push({ kind: "fill", ring: [[-50, -22], [-50, 22], [30, 0]], color: "#c0392b", fillAngle: 90, underlay: false, density: 0.5 });
+    state.objects.push({ kind: "fill", ring: [[35, -22], [35, 22], [95, 0]], color: "#4a8fe7", fillAngle: 90, underlay: false, density: 0.5 });
+    $("showstitches").checked = true;
+    fit();
+  }
   if (/[?&]sequin=1/.test(location.search)) { // screenshot staging: sequin run
     const wave = [];
     for (let k = 0; k <= 24; k++) { const x = -40 + k * 3.4; wave.push([x, Math.sin(k / 3.5) * 12]); }
@@ -5349,6 +5364,27 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const fOff = freq();
       if (fOff > 2) throw new Error("unexpected convergence off: " + fOff);
       $("smartcorners").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("short-stitching", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-30, -15], [-30, 15], [30, 0]], color: "#c0392b", fillAngle: 90, underlay: false, density: 0.5 });
+      const tipCount = () => {
+        let n2 = 0;
+        for (const s of state.pattern.stitches) if (s.cmd === C.STITCH && s.x > 18) n2++;
+        return n2;
+      };
+      $("shortstitch").checked = false;
+      state.dirty = true; buildPattern();
+      const off = tipCount();
+      $("shortstitch").checked = true;
+      state.dirty = true; buildPattern();
+      const on = tipCount();
+      if (!(on < off)) throw new Error("tip penetrations not reduced: on=" + on + " off=" + off);
+      if (!(on >= 0.3 * off)) throw new Error("tip suspiciously empty: on=" + on + " off=" + off);
       state.objects.length = 0;
       for (const o of saved) state.objects.push(o);
       state.dirty = true; buildPattern();
