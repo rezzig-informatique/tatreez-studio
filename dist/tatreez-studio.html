@@ -27,13 +27,14 @@
   #side { grid-area: side; background: var(--panel); border-right: 1px solid var(--line);
     padding: 10px; overflow-y: auto; }
   #canvaswrap { grid-area: canvas; position: relative; overflow: hidden; background: #10141a; }
-  canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
   #sim { grid-area: sim; background: var(--panel); border-top: 1px solid var(--line);
     display: flex; align-items: center; gap: 10px; padding: 8px 14px; flex-wrap: wrap; }
   h2 { font-size: 13px; color: var(--gold); margin: 14px 0 6px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
   h2:first-child { margin-top: 0; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 7px 10px; cursor: pointer; font-family: inherit; font-size: 13px; }
+    border-radius: 6px; padding: 10px 12px; cursor: pointer; font-family: inherit; font-size: 13px;
+    min-height: 38px; touch-action: manipulation; }
   button:hover { border-color: var(--accent); }
   button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary { background: var(--accent2); border-color: var(--accent2); color: #fff; }
@@ -70,6 +71,48 @@
   #simprogress { flex: 1; min-width: 120px; }
   .hidden { display: none !important; }
   .note { color: var(--dim); font-size: 11px; margin-top: 6px; line-height: 1.6; }
+  #sidebtn { display: none; }
+  #worksheet { display: none; }
+  @media print {
+    html, body { background: #fff !important; }
+    #app, #help { display: none !important; }
+    #worksheet { display: block; direction: rtl; color: #111; background: #fff;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif; padding: 12mm; }
+    #worksheet h1 { font-size: 20px; margin: 0 0 2mm; }
+    #worksheet .wmeta { color: #444; font-size: 12px; margin-bottom: 6mm; }
+    #worksheet img { max-width: 90mm; border: 1px solid #999; }
+    #worksheet table { border-collapse: collapse; font-size: 13px; }
+    #worksheet td, #worksheet th { border: 1px solid #999; padding: 2mm 3mm; text-align: right; }
+    #worksheet .wsw { display: inline-block; width: 5mm; height: 5mm; border: 1px solid #555;
+      vertical-align: middle; margin-left: 2mm; }
+    #worksheet .wnote { color: #555; font-size: 11px; margin-top: 6mm; }
+  }
+  .filebtn { display: block; text-align: center; background: var(--panel2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-height: 38px;
+    cursor: pointer; font-size: 13px; touch-action: manipulation; }
+  .filebtn:active { border-color: var(--accent); }
+  .fname { color: var(--dim); font-size: 11px; display: block; margin-top: 2px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  header .hbtn { padding: 8px 10px; min-height: 34px; font-size: 12px; flex: none; }
+  #touchrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  @media (max-width: 900px) {
+    #app { grid-template-rows: 48px auto 1fr 110px; grid-template-columns: 1fr;
+      grid-template-areas: "top" "tools" "canvas" "sim"; }
+    header { padding: 0 8px; gap: 6px; overflow-x: auto; }
+    header .sub { display: none; }
+    #tools { border-left: none; border-bottom: 1px solid var(--line); padding: 6px 8px; overflow-x: auto; overflow-y: hidden; }
+    #tools h2, #tools .note { display: none; }
+    .toolgrid { display: flex; gap: 6px; }
+    .toolgrid button { white-space: nowrap; }
+    #touchrow { display: flex; margin-top: 6px; }
+    #touchrow button { white-space: nowrap; }
+    #side { position: fixed; top: 48px; bottom: 0; right: 0; width: min(340px, 88vw);
+      z-index: 40; transform: translateX(108%); transition: transform .2s ease;
+      box-shadow: 0 0 24px #000c; border-right: none; border-left: 1px solid var(--line); }
+    #side.open { transform: none; }
+    #sidebtn { display: inline-block; }
+    #stats { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -79,7 +122,10 @@
     <span class="sub">Tatreez Studio — تصميم ورقمنة التطريز والخياطة · يعمل دون إنترنت</span>
     <span class="spacer"></span>
     <span id="stats"></span>
-    <button id="helpbtn" style="flex:none">؟ مساعدة</button>
+    <button id="undobtn" class="hbtn" title="تراجع">↩ تراجع</button>
+    <button id="redobtn" class="hbtn" title="إعادة">↪ إعادة</button>
+    <button id="helpbtn" class="hbtn">؟ مساعدة</button>
+    <button id="sidebtn" class="hbtn">☰ اللوحة</button>
   </header>
 
   <div id="tools">
@@ -92,26 +138,43 @@
       <button data-tool="fill">تعبئة (مضلع)</button>
       <button data-tool="cross">تطريز صليبي</button>
       <button data-tool="applique">أبليكيه</button>
+      <button data-tool="sequin">ترتر</button>
       <button data-tool="pan">تحريك العرض</button>
       <button data-tool="zoom">تكبير</button>
     </div>
-    <div class="note">رسم (غرزة/ساتان/تعبئة/صليبي/أبليكيه): انقر لإضافة النقاط، و«إدخال» أو نقرة مزدوجة للإنهاء. ساتان: ضلع أول «إدخال» ثم ضلع ثانٍ «إدخال». تحرير النقاط: اسحب نقطة، نقرة مزدوجة على ضلع تضيف نقطة، Delete يحذف أقرب نقطة. الاختصارات: Ctrl+Z تراجع، Ctrl+Y إعادة، V تحديد، E تحرير، R غرزة، S ساتان، F تعبئة، X صليبي، A أبليكيه.</div>
+    <div class="chk"><input type="checkbox" id="snapgrid"><span>التقط لشبكة ١ مم عند الرسم</span></div>
+    <div id="touchrow">
+      <button id="finishbtn">✓ إنهاء الرسم</button>
+      <button id="delvtxbtn">🗑 حذف نقطة</button>
+    </div>
+    <div class="note">رسم: انقر/المس لإضافة النقاط، نقرة مزدوجة أو «إنهاء الرسم» للإتمام. تحرير النقاط: اسحب نقطة، نقرة مزدوجة على ضلع تضيف نقطة، «حذف نقطة» يحذف أقرب نقطة لآخر لمسة. بإصبعين: قرص للتكبير وسحب للتحريك. لوحة المفاتيح: Ctrl+Z تراجع، Ctrl+Y إعادة، V/E/R/S/F/X/A أدوات.</div>
+
+    <h2>أشكال جاهزة (طوابع)</h2>
+    <div class="row">
+      <div><label>الشكل</label><select id="stampsel"></select></div>
+      <div><label>الحجم (مم)</label><input type="number" id="stampsize" value="35" min="6" max="280"></div>
+    </div>
+    <div class="row">
+      <div><label>أسلوب</label><select id="stampkind"><option value="fill">تعبئة</option><option value="contour">تعبئة محيطية</option><option value="autosatin">ساتان تلقائي</option><option value="outline">حدود</option><option value="cross">صليبي</option></select></div>
+      <div><label>&nbsp;</label><button id="stampadd" class="wide">أضف الشكل</button></div>
+    </div>
 
     <h2>صورة → رقمنة تلقائية</h2>
-    <input type="file" id="imgfile" accept="image/*">
+    <label class="filebtn">📷 اختر صورة…<input type="file" id="imgfile" accept="image/*" hidden></label><span class="fname" id="imgfile-name"></span>
     <div id="imgopts" class="hidden">
       <label>عرض التصميم (مم)</label>
       <input type="number" id="imgwidth" value="80" min="10" max="400">
       <label>عدد الألوان</label>
       <input type="number" id="imgcolors" value="4" min="1" max="12">
       <div class="chk"><input type="checkbox" id="imgskipbg" checked><span>تجاهل الخلفية البيضاء</span></div>
+      <div class="chk"><input type="checkbox" id="imgphoto"><span>وضع PhotoStitch (صور فوتوغرافية: ألوان أكثر، تفاصيل أصغر، فاتح أولًا ثم غامق)</span></div>
       <button id="analyze" class="wide">تحليل الصورة</button>
       <div id="regions"></div>
       <button id="addregions" class="wide primary hidden">أضف المناطق للمشروع</button>
     </div>
 
     <h2>استيراد متجهات SVG</h2>
-    <input type="file" id="svgfile" accept=".svg,image/svg+xml">
+    <label class="filebtn">📐 اختر ملف SVG…<input type="file" id="svgfile" accept=".svg,image/svg+xml" hidden></label><span class="fname" id="svgfile-name"></span>
     <div class="note">يستورد المسارات كغرز مستقيمة باللون الحالي.</div>
 
     <h2>حروف وكتابة (عربي)</h2>
@@ -120,7 +183,7 @@
     <select id="lfont"></select>
     <div class="row">
       <div><label>الحجم (مم)</label><input type="number" id="lsize" value="25" min="5" max="200"></div>
-      <div><label>النوع</label><select id="ltype"><option value="fill">تعبئة</option><option value="run">حدود</option></select></div>
+      <div><label>النوع</label><select id="ltype"><option value="satin">ساتان</option><option value="fill">تعبئة</option><option value="run">حدود</option></select></div>
     </div>
     <div class="row">
       <div><label>تباعد الحروف (مم)</label><input type="number" id="lspacing" value="0" min="-2" max="10" step="0.5"></div>
@@ -129,7 +192,7 @@
     <button id="ladd" class="wide primary">أضف النص</button>
 
     <h2>فتح ملف تطريز</h2>
-    <input type="file" id="desfile" accept=".dst,.exp,.jef,.pec,.pes,.vp3,.xxx">
+    <label class="filebtn">🧵 اختر ملف غرز…<input type="file" id="desfile" accept=".dst,.exp,.jef,.pec,.pes,.vp3,.xxx" hidden></label><span class="fname" id="desfile-name"></span>
   </div>
 
   <div id="canvaswrap">
@@ -147,6 +210,7 @@
       <option value="JEF">Janome JEF (79 لونًا)</option>
     </select>
     <div id="chart"></div>
+    <button id="snapcolors" class="wide">طابق كل ألوان التصميم مع هذه اللوحة</button>
     <div class="note" id="chartname">انقر لونًا لاعتماده كلون حالي — يُطبَّق على العنصر المحدد إن وُجد.</div>
 
     <h2>إعدادات الغرز (للعنصر المحدد)</h2>
@@ -164,6 +228,8 @@
     <input type="range" id="stitchlen" min="1" max="7" step="0.5" value="3">
     <label>زاوية التعبئة (درجة): <span id="angval"></span></label>
     <input type="range" id="fillangle" min="0" max="180" step="5" value="45">
+    <label>زاوية النهاية للمتدرجة (درجة): <span id="angendval"></span></label>
+    <input type="range" id="fillangleend" min="0" max="180" step="5" value="135">
     <label>تعويض الشد (مم): <span id="pcval"></span></label>
     <input type="range" id="pullcomp" min="0" max="1" step="0.05" value="0.2">
     <label>نمط التعبئة</label>
@@ -173,16 +239,97 @@
       <option value="zigzag">زجزاج</option>
       <option value="scallop">حراشف (صدفي)</option>
       <option value="diamond">معيّنات</option>
+      <option value="chevron">شيفرون (أسنان منشارية)</option>
+      <option value="rope">حبل مبروم</option>
+    </select>
+    <label>أسلوب التعبئة</label>
+    <select id="fillstyle">
+      <option value="tatami">تطريز مسطّح (Tatami)</option>
+      <option value="contour">محيطية (Contour — صفوف تتبع الشكل)</option>
+      <option value="gradient">متدرجة الزاوية (Gradient)</option>
+      <option value="radial">شعاعية (Radial — من المركز)</option>
+      <option value="spiral">لولبية (Spiral — مسار واحد متصل)</option>
+    </select>
+    <label>نمط الغرزة المستقيمة (للخطوط والحدود)</label>
+    <select id="runstyle">
+      <option value="single">عادية (غرزة واحدة)</option>
+      <option value="back">خلفية (Backstitch)</option>
+      <option value="triple">ثلاثية سميكة (Bean)</option>
     </select>
     <div class="row">
       <div><label>خلية الصليبي (مم)</label><input type="number" id="cellsize" value="2.2" min="0.8" max="8" step="0.1"></div>
       <div><label>إطار الأبليكيه (مم)</label><input type="number" id="appwidth" value="2.5" min="1" max="6" step="0.5"></div>
     </div>
+    <div class="row">
+      <div><label>قطر الترتر (مم)</label>
+        <select id="seqsize">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5" selected>5</option>
+          <option value="7">7</option>
+          <option value="9">9</option>
+        </select>
+      </div>
+      <div><label>المسافة بين الترترات (مم)</label><input type="number" id="seqspacing" value="6" min="2" max="30" step="0.5"></div>
+    </div>
+    <label>تثبيت الترتر بالخيط</label>
+    <select id="seqfix">
+      <option value="cross" selected>عبرة بسيطة (+)</option>
+      <option value="star">نجمة (٣ خطوط)</option>
+      <option value="none">بدون تثبيت</option>
+    </select>
+    <div class="note">أوامر إسقاط الترتر تُكتب في ملف DST فقط (آلات مزوّدة برأس ترتر). بقية الصيغ تحوّلها قفزات ويبقى التثبيت بالخيط — نفس سلوك البرامج المرجعية.</div>
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
+    <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
+      <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
+      <label>لون المزج الثاني</label>
+      <input type="color" id="blendcolor" value="#ffffff">
     <div class="chk"><input type="checkbox" id="showstitches" checked><span>عرض الغرز (بدل الأشكال)</span></div>
+
+    <h2>الطوق (Hoop)</h2>
+    <select id="hoopsel"></select>
+
+    <h2>فحص التصميم</h2>
+    <div class="row">
+      <div><label>سرعة الآلة (غرزة/دقيقة)</label>
+      <select id="machspeed"><option>400</option><option selected>600</option><option>800</option><option>1000</option></select></div>
+    </div>
+    <div id="health" class="note" style="line-height:1.7"></div>
 
     <h2>العناصر</h2>
     <div id="objlist"></div>
+    <button id="explode" class="wide">حوّل المحدد إلى غرز خام (تحرير غرزة بغرزة)</button>
+
+    <h2>تحويلات (العنصر المحدد)</h2>
+    <div class="row">
+      <div><label>تكبير/تصغير %</label><input type="number" id="scalepct" value="110" min="20" max="400"></div>
+      <div><label>دوران (درجة)</label><input type="number" id="rotdeg" value="90" min="-360" max="360"></div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="xscale">تطبيق التكبير</button>
+      <button id="xrot">تدوير</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="xmirrorh">عكس أفقي ↔</button>
+      <button id="xmirrorv">عكس عمودي ↕</button>
+    </div>
+    <button id="xcenter" class="wide">توسيط العنصر في الطوق</button>
+    <h2>تحجيم التصميم كاملًا</h2>
+    <div class="row">
+      <div><label>النسبة %</label><input type="number" id="scaleallpct" value="120" min="20" max="400"></div>
+      <div><label>&nbsp;</label><button id="xscaleall">حجّم الكل</button></div>
+    </div>
+    <div class="note">يحجّم كل العناصر حول مركز التصميم ويُعيد توليد الغرز تلقائيًا بنفس الكثافة — كملفات ESA في البرامج الاحترافية، بلا تدمير للجودة.</div>
+    <div class="row" style="margin-top:6px">
+      <div><label>أطياف (عدد)</label><input type="number" id="echocount" value="3" min="1" max="12"></div>
+      <div><label>المسافة (مم)</label><input type="number" id="echospace" value="2" min="0.5" max="20" step="0.5"></div>
+    </div>
+    <button id="echobtn" class="wide">أضف أطياف حول العنصر المحدد (Echo)</button>
+    <button id="basting" class="wide">أضف إطار تثبيت (Basting) حول كل التصميم</button>
+    <button id="optcolors" class="wide">رتّب العناصر لتقليل تبديل اللون</button>
+    <button id="exppng" class="wide">صدّر معاينة التصميم PNG (للزبائن)</button>
+    <button id="worksheetbtn" class="wide">ورقة الإنتاج (طباعة / PDF)</button>
 
     <h2>تصدير (مقاس بالمليمتر)</h2>
     <div class="row">
@@ -198,6 +345,7 @@
     </div>
     <div class="note" id="verify">التحقق يتم بإعادة قراءة الملف بعد كتابته ومقارنة الغرز.</div>
     <div class="note">ملاحظة صدق: كل الصيغ تتحقق برمجيًا بإعادة القراءة، لكنها لم تُجرَّب بعد على آلة تطريز حقيقية. جرّب تصميمًا صغيرًا أولًا قبل مشروع كبير.</div>
+    <button id="exp-all" class="wide">تصدير كل الصيغ السبع دفعة واحدة</button>
     <button id="saveproj" class="wide">حفظ المشروع (JSON)</button>
     <input type="file" id="loadproj" accept=".json" style="margin-top:6px">
   </div>
@@ -216,13 +364,25 @@
 <div id="help" class="hidden">
   <div id="helpbox">
     <h2 style="margin-top:0">دليل سريع — استوديو التطريز</h2>
-    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A). ارسم بالنقر وأنهِ بـ«إدخال» أو نقرة مزدوجة. Escape يلغي الرسم.</p>
-    <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. Delete يحذف أقرب نقطة لآخر نقرة.</p>
+    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A)، ترتر (T). ارسم بالنقر أو اللمس وأنهِ بنقرة مزدوجة أو زر «إنهاء الرسم». Escape يلغي الرسم.</p>
+    <p><b>اللمس (هاتف/لوحي):</b> إصبع واحد يرسم ويحرك النقاط. إصبعان: قرص للتكبير وسحب لتحريك العرض. زر ☰ في الأعلى يفتح لوحة الإعدادات على الشاشات الصغيرة.</p>
+    <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. زر «حذف نقطة» (أو Delete) يحذف أقرب نقطة لآخر نقرة.</p>
     <p><b>تراجع/إعادة:</b> Ctrl+Z و Ctrl+Y (حتى ٥٠ خطوة). كل تغيير يُحفظ تلقائيًا في المتصفح ويُستعاد عند الفتح — احفظ نسخة JSON للأرشيف.</p>
     <p><b>الأبليكيه:</b> يرسم خط التحديد، توقف لوضع القماش، خط التثبيت، توقف للقص، ثم إطار ساتان. رتّب العناصر فهي تُخاط بنفس الترتيب.</p>
     <p><b>التصدير:</b> DST تاجيما · PES v1/v6 براذر · JEF جانومي · EXP ميلكو · VP3 فايكنغ/فاف · XXX سنجر. كل ملف يُتحقق بإعادة القراءة. جرّب على قماش أولًا — لم يُختبر على آلة حقيقية بعد.</p>
     <button id="helpclose" class="primary">إغلاق</button>
   </div>
+</div>
+<div id="worksheet">
+  <h1>ورقة إنتاج — استوديو التطريز</h1>
+  <div class="wmeta" id="wmeta"></div>
+  <table><tr>
+    <td><img id="wimg" alt="معاينة التصميم"></td>
+    <td><table id="wstats"></table></td>
+  </tr></table>
+  <h3>تسلسل الألوان</h3>
+  <table id="wcolors"></table>
+  <div class="wnote">ملاحظة: لم يُختبر هذا الملف على آلة حقيقية بعد من طرف المطوّر — جرّب عينة صغيرة أولًا وتأكد من الاتجاه والمقاسات قبل الإنتاج. الأوقات تقديرية.</div>
 </div>
 <script>
 
@@ -387,7 +547,7 @@
   }
 
   /* Offset a closed ring outward by d mm (miter-ish, clamped). */
-  function offsetRing(ring, d) {
+  function offsetRing(ring, d, bevel) {
     const n = ring.length;
     if (n < 3 || d === 0) return ring.map((p) => p.slice());
     const ccw = polygonArea(ring) > 0 ? 1 : -1;
@@ -401,6 +561,13 @@
       e2 = [e2[0] / l2, e2[1] / l2];
       let n1 = [e1[1] * ccw, -e1[0] * ccw];
       let n2 = [e2[1] * ccw, -e2[0] * ccw];
+      if (bevel) {
+        // bevel join: both edge endpoints — no miter spikes at concave notches
+        out.push([p1[0] + n1[0] * d, p1[1] + n1[1] * d]);
+        const dot = e1[0] * e2[0] + e1[1] * e2[1];
+        if (dot < 0.999) out.push([p1[0] + n2[0] * d, p1[1] + n2[1] * d]);
+        continue;
+      }
       let m = [n1[0] + n2[0], n1[1] + n2[1]];
       let ml = Math.hypot(m[0], m[1]);
       if (ml < 1e-6) m = n1; else { m = [m[0] / ml, m[1] / ml]; }
@@ -469,7 +636,7 @@
 (function (root) {
   const EMB = (root.EMB = root.EMB || {});
 
-  const CMD = { STITCH: 0, JUMP: 1, TRIM: 2, COLOR_CHANGE: 3, STOP: 4, END: 5 };
+  const CMD = { STITCH: 0, JUMP: 1, TRIM: 2, COLOR_CHANGE: 3, STOP: 4, END: 5, SEQ_MODE: 6, SEQ_EJECT: 7 };
 
   function pattern(name) {
     return { name: name || "Untitled", stitches: [], threads: [] };
@@ -495,6 +662,10 @@
   function colorChange(p) { const q = pos(p); push(p, q[0], q[1], CMD.COLOR_CHANGE); }
   function stop(p) { const q = pos(p); push(p, q[0], q[1], CMD.STOP); }
   function end(p) { const q = pos(p); push(p, q[0], q[1], CMD.END); }
+  /* Sequin commands (Tajima sequin head). SEQ_MODE toggles sequin mode on/off
+   * with no needle move; SEQ_EJECT drops one sequin at the current point. */
+  function seqMode(p) { const q = pos(p); push(p, q[0], q[1], CMD.SEQ_MODE); }
+  function seqEject(p, x, y) { push(p, x, y, CMD.SEQ_EJECT); }
 
   /* Move to (x,y) with a jump, inserting a trim first when far. */
   function travel(p, x, y, trimAtMm) {
@@ -545,6 +716,7 @@
     let cx = 0, cy = 0;
     for (const s of p.stitches) {
       if (s.cmd === CMD.TRIM) { cb(0, 0, CMD.TRIM); continue; }
+      if (s.cmd === CMD.SEQ_MODE) { cb(0, 0, CMD.SEQ_MODE); continue; }
       if (s.cmd === CMD.COLOR_CHANGE || s.cmd === CMD.STOP || s.cmd === CMD.END) {
         cb(0, 0, s.cmd);
         if (s.cmd === CMD.END) break;
@@ -563,7 +735,7 @@
   }
 
   EMB.model = {
-    CMD, pattern, addThread, stitch, jump, trim, colorChange, stop, end, travel,
+    CMD, pattern, addThread, stitch, jump, trim, colorChange, stop, end, travel, seqMode, seqEject,
     pos, bounds, countStitches, countColorChanges, colorBlocks, walk,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.model;
@@ -603,9 +775,17 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     underlay: true,      // edge walk + light zigzag/parallel layer
     trimAt: 5.0,         // mm jump length that earns a trim command
     satinMax: 12.0,      // mm max single satin stitch before splitting
-    motif: "none",       // none | wave | zigzag | scallop | diamond (patterned fill rows)
+    motif: "none",       // none | wave | zigzag | scallop | diamond | chevron | rope
+    fillStyle: "tatami", // tatami | contour | gradient
+    fillAngleEnd: 135,   // gradient fill: row angle at the far side
+    runStyle: "single",  // single | back | triple (bean) — outline stitch styles
     cell: 2.2,           // mm cross-stitch cell size
     appliqueWidth: 2.5,  // mm applique cover border width
+    sequinSize: 5,       // mm sequin diameter
+    seqSpacing: 6,       // mm between sequin centers along the path
+    seqFix: "cross",     // none | cross | star — thread tacking over each sequin
+    tieInOut: true,      // automatic lock stitches at sew-segment boundaries
+    tieLen: 0.6,         // mm length of each lock stitch
   };
 
   /* Fabric presets (starting points; tune per design). */
@@ -617,16 +797,93 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     silk:    { density: 0.40, pullComp: 0.25, underlay: true,  stitchLength: 2.5 },
   };
 
+  /* Standard hoop sizes (mm). */
+  const HOOPS = [
+    { name: "١٠٠×١٠٠", w: 100, h: 100 },
+    { name: "١٣٠×١٨٠", w: 130, h: 180 },
+    { name: "٢٠٠×٢٠٠", w: 200, h: 200 },
+    { name: "٢٠٠×٣٠٠", w: 200, h: 300 },
+  ];
+
+  /* Design health analysis: stitch lengths, jumps, trims, time estimate. */
+  function analyzePattern(p, speedSpm) {
+    const m = M();
+    const C = m.CMD;
+    let prev = null;
+    let minLen = Infinity, maxLen = 0, sumLen = 0, nSt = 0, shortCount = 0;
+    let jumps = 0, trims = 0, changes = 0, stops = 0, sequins = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.SEQ_EJECT) { sequins++; prev = [s.x, s.y]; continue; }
+      if (s.cmd === C.SEQ_MODE) continue;
+      if (s.cmd === C.STITCH) {
+        if (prev) {
+          const d = Math.hypot(s.x - prev[0], s.y - prev[1]);
+          if (d < minLen) minLen = d;
+          if (d > maxLen) maxLen = d;
+          sumLen += d;
+          nSt++;
+          if (d < 0.5) shortCount++;
+        }
+        prev = [s.x, s.y];
+      } else if (s.cmd === C.JUMP) { jumps++; prev = [s.x, s.y]; }
+      else if (s.cmd === C.TRIM) { trims++; prev = null; }
+      else if (s.cmd === C.COLOR_CHANGE) { changes++; prev = null; }
+      else if (s.cmd === C.STOP) { stops++; prev = null; }
+      else if (s.cmd === C.END) break;
+    }
+    const speed = speedSpm || 600;
+    // sew time: stitches / speed + ~6s per trim or color change or stop
+    const sec = (m.countStitches(p) / speed) * 60 + (trims + changes + stops) * 6;
+    return {
+      stitches: m.countStitches(p),
+      minLen: nSt ? minLen : 0,
+      maxLen,
+      avgLen: nSt ? sumLen / nSt : 0,
+      shortCount,
+      jumps, trims, changes, stops, sequins,
+      seconds: Math.round(sec),
+    };
+  }
+
   function opts(o) { return Object.assign({}, DEFAULTS, o || {}); }
 
   /* --- Running stitch along a polyline --- */
   function emitRun(p, pts, o) {
     o = opts(o);
     const g = G(), m = M();
+    // motif run: a decorative pattern (wave, scallop, ...) sewn along the path
+    if (o.motif && o.motif !== "none" && (o.runStyle || "single") === "single") {
+      const o2 = Object.assign({}, o, { density: Math.max(o.density, 1.5) }); // visible amplitude
+      m.travel(p, pts[0][0], pts[0][1], o.trimAt);
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (G().dist(pts[i], pts[i + 1]) < 1e-9) continue;
+        const mp = motifPoints(pts[i], pts[i + 1], o2, i);
+        for (const q of mp) m.stitch(p, q[0], q[1]);
+        m.stitch(p, pts[i + 1][0], pts[i + 1][1]);
+      }
+      return;
+    }
     const rs = g.resample(pts, o.stitchLength);
     if (rs.length < 2) return;
     m.travel(p, rs[0][0], rs[0][1], o.trimAt);
-    for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]);
+    if (o.runStyle === "triple") {
+      // bean stitch: every segment sewn three times (bold outline)
+      for (let i = 1; i < rs.length; i++) {
+        m.stitch(p, rs[i][0], rs[i][1]);
+        m.stitch(p, rs[i - 1][0], rs[i - 1][1]);
+        m.stitch(p, rs[i][0], rs[i][1]);
+      }
+    } else if (o.runStyle === "back") {
+      // backstitch: two steps forward, one back — overlapping classic look
+      if (rs.length < 3) { for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]); return; }
+      m.stitch(p, rs[2][0], rs[2][1]);
+      for (let i = 1; i < rs.length; i++) {
+        m.stitch(p, rs[i][0], rs[i][1]);
+        if (i + 2 < rs.length) m.stitch(p, rs[i + 2][0], rs[i + 2][1]);
+      }
+    } else {
+      for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]);
+    }
   }
 
   /* --- Edge-walk underlay: stitch the ring offset slightly inward --- */
@@ -644,6 +901,27 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     const g = G(), m = M();
     const work = o.pullComp ? g.offsetRing(ring, o.pullComp) : ring;
     if (work.length < 3) return;
+    if (o.fillStyle === "contour") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitContour(p, work, o);
+    }
+    if (o.fillStyle === "gradient") {
+      if (o.underlay) {
+        const ang0 = (o.fillAngle * Math.PI) / 180;
+        const r0 = g.rotatePoly(work, -ang0);
+        emitScanRows(p, r0, (pt) => g.rotate(pt, ang0), g.ringBounds(r0), o.density * 2.5, o, true);
+        emitEdgeWalk(p, work, o);
+      }
+      return emitGradient(p, work, o);
+    }
+    if (o.fillStyle === "radial") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitRadial(p, work, o);
+    }
+    if (o.fillStyle === "spiral") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitSpiral(p, work, o);
+    }
     const ang = (o.fillAngle * Math.PI) / 180;
     const r = g.rotatePoly(work, -ang);
     const b = g.ringBounds(r);
@@ -659,7 +937,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 
   function emitScanRows(p, rotatedRing, rot, b, spacing, o, isUnderlay) {
     const g = G(), m = M();
-    let y = b[1] + spacing / 2;
+    let y = b[1] + spacing / 2 + (o.phase || 0);
     let row = 0;
     let prevExit = null;
     while (y <= b[3]) {
@@ -726,6 +1004,24 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       let k = 1;
       for (let d = dl; d < L - 1e-9; d += dl, k++) {
         const off = (k % 2 === 1 ? amp : -amp) * flip;
+        pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
+      }
+    } else if (o.motif === "chevron") {
+      // row-synchronized zigzag: peaks align across rows -> chevron columns
+      const dl = P / 2;
+      let k = 1;
+      for (let d = dl; d < L - 1e-9; d += dl, k++) {
+        // phase from absolute position so adjacent rows share the lattice
+        const abs = (A[0] * dir[0] + A[1] * dir[1]) + d;
+        const ph = Math.floor(abs / (P / 2));
+        const off = (ph % 2 === 0 ? amp : -amp);
+        pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
+      }
+    } else if (o.motif === "rope") {
+      // two interleaved waves -> rope/cord look
+      const dl = P / 10;
+      for (let d = dl; d < L - 1e-9; d += dl) {
+        const off = amp * Math.sin((d / P) * 2 * Math.PI) + amp * 0.35 * Math.sin((d / P) * 4 * Math.PI + Math.PI / 2);
         pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
       }
     } else { // zigzag
@@ -869,7 +1165,266 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     emitRun(p, work.concat([work[0]]), o);
   }
 
-  EMB.stitchgen = { DEFAULTS, PRESETS, opts, emitRun, emitFill, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique };
+  /* Contour fill: nested offset rings following the outline inward.
+   * Stops when the ring collapses or stops shrinking (concave shapes). */
+  function emitContour(p, ring, o) {
+    o = opts(Object.assign({}, o, { motif: "none", runStyle: "single", underlay: false }));
+    const g = G();
+    const step = Math.max(o.density, 0.25);
+    let cur = ring;
+    let area = Math.abs(g.polygonArea(ring));
+    for (let guard = 0; guard < 500 && cur && cur.length >= 3; guard++) {
+      emitRun(p, cur.concat([cur[0]]), o);
+      const next = g.offsetRing(cur, -step);
+      const a = Math.abs(g.polygonArea(next));
+      if (!(a < area - 1e-9) || a < step * step) break;
+      area = a;
+      cur = next;
+    }
+  }
+
+  /* Gradient fill: row angle sweeps from fillAngle to fillAngleEnd across the
+   * shape (measured along the mid-angle normal), in K bands. */
+  function emitGradient(p, ring, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    const a1 = (o.fillAngle * Math.PI) / 180;
+    const endDeg = o.fillAngleEnd != null ? o.fillAngleEnd : o.fillAngle + 90;
+    const a2 = (endDeg * Math.PI) / 180;
+    const amid = (a1 + a2) / 2;
+    const nrm = [-Math.sin(amid), Math.cos(amid)];
+    const b = g.ringBounds(ring);
+    const cs = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map((pt) => pt[0] * nrm[0] + pt[1] * nrm[1]);
+    const tmin = Math.min.apply(null, cs), tmax = Math.max.apply(null, cs);
+    if (!(tmax > tmin)) return;
+    const K = Math.max(4, Math.min(24, Math.round((tmax - tmin) / (o.density * 8))));
+    for (let j = 0; j < K; j++) {
+      const t0 = tmin + ((tmax - tmin) * j) / K, t1 = tmin + ((tmax - tmin) * (j + 1)) / K;
+      const ang = a1 + ((a2 - a1) * (j + 0.5)) / K;
+      const r = g.rotatePoly(ring, -ang);
+      const rot = (pt) => g.rotate(pt, ang);
+      const rb = g.ringBounds(r);
+      let y = rb[1] + o.density / 2, row = 0;
+      while (y <= rb[3]) {
+        const xs = g.scanlineIntersections(r, y);
+        for (let i = 0; i + 1 < xs.length; i += 2) {
+          let a = [xs[i], y], c = [xs[i + 1], y];
+          if (row % 2 === 1) { const t = a; a = c; c = t; }
+          const A = rot(a), B = rot(c);
+          const t = ((A[0] + B[0]) / 2) * nrm[0] + ((A[1] + B[1]) / 2) * nrm[1];
+          if (t < t0 || t >= t1) continue;
+          const L = g.dist(A, B);
+          if (L < o.minStitch) continue;
+          const n2 = Math.max(1, Math.ceil(L / o.stitchLength));
+          m.travel(p, A[0], A[1], o.trimAt);
+          for (let k = 0; k <= n2; k++) m.stitch(p, A[0] + ((B[0] - A[0]) * k) / n2, A[1] + ((B[1] - A[1]) * k) / n2);
+        }
+        y += o.density;
+        row++;
+      }
+    }
+  }
+
+  /* Radial fill: rays stitched from the centroid outward, one per angular step,
+   * alternating direction so consecutive rays join near the rim. */
+  function emitRadial(p, ring, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    const b = g.ringBounds(ring);
+    const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    const rMax = Math.max(b[2] - b[0], b[3] - b[1]) / 2;
+    if (!(rMax > 0)) return;
+    const centered = ring.map((pt) => [pt[0] - c[0], pt[1] - c[1]]);
+    const N = Math.max(12, Math.min(400, Math.round((Math.PI * rMax) / Math.max(o.density, 0.25))));
+    let prev = null;
+    for (let i = 0; i < 2 * N; i++) {
+      const a = (Math.PI * i) / N;
+      const r = g.rotatePoly(centered, -a);
+      const xs = g.scanlineIntersections(r, 0);
+      // the span crossing the axis with a positive extent (center must be inside)
+      let s1 = -1;
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        if (xs[k] <= 0 && xs[k + 1] > o.minStitch) { s1 = xs[k + 1]; break; }
+      }
+      if (s1 < 0) continue;
+      const rot = (pt) => [pt[0] * Math.cos(a) - pt[1] * Math.sin(a) + c[0], pt[0] * Math.sin(a) + pt[1] * Math.cos(a) + c[1]];
+      const rim = rot([s1, 0]), ctr = c;
+      const from = i % 2 === 0 ? ctr : rim, to = i % 2 === 0 ? rim : ctr;
+      if (!prev || g.dist(prev, from) > Math.max(o.stitchLength, 1.2)) m.travel(p, from[0], from[1], o.trimAt);
+      const L = g.dist(from, to);
+      const n2 = Math.max(1, Math.ceil(L / o.stitchLength));
+      for (let k2 = 0; k2 <= n2; k2++) m.stitch(p, from[0] + ((to[0] - from[0]) * k2) / n2, from[1] + ((to[1] - from[1]) * k2) / n2);
+      prev = to;
+    }
+  }
+
+  /* Spiral fill: nested offset rings like contour, but sewn as ONE continuous
+   * path — ring i forward, short radial connector, ring i+1 reversed. */
+  function emitSpiral(p, ring, o) {
+    o = opts(Object.assign({}, o, { motif: "none", runStyle: "single", underlay: false }));
+    const g = G(), m = M();
+    const step = Math.max(o.density, 0.25);
+    const rings = [ring];
+    let area = Math.abs(g.polygonArea(ring));
+    for (let guard = 0; guard < 500; guard++) {
+      const next = g.offsetRing(rings[rings.length - 1], -step);
+      if (next.length < 3) break;
+      const a = Math.abs(g.polygonArea(next));
+      if (!(a < area - 1e-9) || a < step * step) break;
+      area = a;
+      rings.push(next);
+    }
+    // stitch outermost ring closed, then serpentine inward
+    const VERTS = 200; // uniform vertex count so connectors stay radial and short
+    let first = true;
+    for (let i = 0; i < rings.length; i++) {
+      const closed = rings[i].concat([rings[i][0]]);
+      const per = g.polygonPerimeter(closed);
+      if (per < 1e-6) continue;
+      let pts = g.resample(closed, per / VERTS);
+      if (i % 2 === 1) pts = pts.slice().reverse();
+      if (i > 0) pts = pts.slice(1); // drop duplicate of the previous connector end
+      const rs = g.resample(pts, o.stitchLength);
+      if (rs.length < 2) continue;
+      if (first) { m.travel(p, rs[0][0], rs[0][1], o.trimAt); first = false; }
+      for (let k = 1; k < rs.length; k++) m.stitch(p, rs[k][0], rs[k][1]);
+    }
+  }
+
+  /* Sequin run: drop sequins at regular intervals along a path.
+   * Per sequin: jump to its center, SEQ_MODE on, SEQ_EJECT, SEQ_MODE off,
+   * then an optional thread tacking (cross or star) over the sequin.
+   * Only Tajima DST carries the sequin commands; other formats convert the
+   * eject to a jump (same contingency as pyembroidery) and the tacking
+   * stitches still secure the spot. */
+  function emitSequin(p, pts, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    if (!pts || pts.length < 2) return;
+    const size = Math.max(2, o.sequinSize || 5);
+    const step = Math.max(size, o.seqSpacing || size * 1.2);
+    const rs = g.resample(pts, step);
+    if (!rs.length) return;
+    const fix = o.seqFix || "cross";
+    const r = size / 2;
+    m.travel(p, rs[0][0], rs[0][1], o.trimAt);
+    for (let i = 0; i < rs.length; i++) {
+      const x = rs[i][0], y = rs[i][1];
+      if (i > 0) m.jump(p, x, y); // keep the needle clear between drops
+      m.seqMode(p);
+      m.seqEject(p, x, y);
+      m.seqMode(p);
+      if (fix === "cross") {
+        m.stitch(p, x - r, y); m.stitch(p, x + r, y); m.stitch(p, x, y);
+        m.stitch(p, x, y - r); m.stitch(p, x, y + r); m.stitch(p, x, y);
+      } else if (fix === "star") {
+        for (let k = 0; k < 3; k++) {
+          const a = (Math.PI * k) / 3;
+          const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+          m.stitch(p, x - dx, y - dy); m.stitch(p, x + dx, y + dy); m.stitch(p, x, y);
+        }
+      }
+    }
+  }
+
+  /* Automatic tie-in / tie-off lock stitches (Wilcom-style).
+   * A "sew segment" is a maximal run of STITCH commands. A segment earns a
+   * 3-stitch tie-in when it starts a color block (pattern start, after a
+   * color change, stop or trim) and a tie-off when the block ends there
+   * (before a trim, color change, stop or end). Segments separated only by
+   * plain jumps — like sequin tacking — are left alone so we don't add
+   * knots where the thread was never cut. Mutates and returns p. */
+  function applyTies(p, o) {
+    o = opts(o || {});
+    if (o.tieInOut === false) return p;
+    const C = M().CMD;
+    const L = Math.max(0.3, o.tieLen || 0.6);
+    const st = p.stitches;
+    const out = [];
+    // anchorCmd: last command that cuts or changes thread (TRIM/COLOR/STOP),
+    // ignoring plain jumps and sequin-mode toggles; needle: true needle position.
+    let anchorCmd = null;
+    let needle = [0, 0];
+    let i = 0;
+    const unit = (ax, ay, bx, by) => {
+      const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+      return d > 1e-9 ? [dx / d, dy / d] : null;
+    };
+    while (i < st.length) {
+      const s = st[i];
+      if (s.cmd !== C.STITCH) {
+        out.push(s);
+        if (s.cmd === C.JUMP) { needle = [s.x, s.y]; }
+        else if (s.cmd === C.SEQ_MODE) { /* invisible to anchoring */ }
+        else { anchorCmd = s.cmd; needle = [s.x, s.y]; }
+        i++;
+        continue;
+      }
+      let j = i;
+      let segLen = Math.hypot(st[i].x - needle[0], st[i].y - needle[1]); // entry move is sewn too
+      while (j < st.length && st[j].cmd === C.STITCH) {
+        if (j > i) segLen += Math.hypot(st[j].x - st[j - 1].x, st[j].y - st[j - 1].y);
+        j++;
+      }
+      const nextCmd = j < st.length ? st[j].cmd : null;
+      const blockStart = anchorCmd === null || anchorCmd === C.TRIM || anchorCmd === C.COLOR_CHANGE || anchorCmd === C.STOP;
+      const blockEnd = nextCmd === null || nextCmd === C.TRIM || nextCmd === C.COLOR_CHANGE || nextCmd === C.STOP || nextCmd === C.END;
+      const first = st[i], last = st[j - 1];
+      if (blockStart && segLen >= 2) {
+        // anchor at the needle when the entry move is real, else at the first stitch
+        let ax = needle[0], ay = needle[1];
+        let u = unit(ax, ay, first.x, first.y);
+        if (!u && j - i >= 2) { ax = first.x; ay = first.y; u = unit(first.x, first.y, st[i + 1].x, st[i + 1].y); }
+        if (u) {
+          out.push({ x: ax + u[0] * L, y: ay + u[1] * L, cmd: C.STITCH });
+          out.push({ x: ax, y: ay, cmd: C.STITCH });
+          out.push({ x: ax + u[0] * L, y: ay + u[1] * L, cmd: C.STITCH });
+          out.push({ x: ax, y: ay, cmd: C.STITCH });
+        }
+      }
+      for (let k = i; k < j; k++) out.push(st[k]);
+      if (blockEnd && segLen >= 2) {
+        const u = j - i >= 2 ? unit(st[j - 2].x, st[j - 2].y, last.x, last.y) : unit(needle[0], needle[1], last.x, last.y);
+        if (u) {
+          out.push({ x: last.x - u[0] * L, y: last.y - u[1] * L, cmd: C.STITCH });
+          out.push({ x: last.x, y: last.y, cmd: C.STITCH });
+          out.push({ x: last.x - u[0] * L, y: last.y - u[1] * L, cmd: C.STITCH });
+        }
+      }
+      anchorCmd = C.STITCH;
+      needle = [last.x, last.y];
+      i = j;
+    }
+    p.stitches = out;
+    return p;
+  }
+
+  /* Remove stitches shorter than minLen from a pattern (stitch cleanup for
+   * imported files; our generators already merge at minStitch). A stitch
+   * closer than minLen to the previous kept position is dropped — the needle
+   * simply does not move for it. All commands are preserved. Returns the
+   * number of stitches removed. */
+  function removeShortStitches(p, minLen) {
+    const C = M().CMD;
+    const L = Math.max(0.1, minLen || 0.4);
+    const out = [];
+    let prev = null;
+    let removed = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.STITCH) {
+        if (prev && Math.hypot(s.x - prev[0], s.y - prev[1]) < L) { removed++; continue; }
+        prev = [s.x, s.y];
+        out.push(s);
+      } else {
+        out.push(s);
+        if (s.cmd === C.JUMP || s.cmd === C.SEQ_EJECT || s.cmd === C.TRIM || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) prev = [s.x, s.y];
+      }
+    }
+    p.stitches = out;
+    return removed;
+  }
+
+  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, emitSequin, applyTies, removeShortStitches, analyzePattern };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.stitchgen;
 })(typeof self !== "undefined" ? self : globalThis);
 
@@ -1068,7 +1623,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 
   /* Fill stitches straight from a bitmap mask, at any angle.
    * Returns a list of stitch polylines (mm, y up, origin = image center). */
-  function maskFill(mask, w, h, pxPerMm, spacingMm, angleRad, maxStitchMm) {
+  function maskFill(mask, w, h, pxPerMm, spacingMm, angleRad, maxStitchMm, phaseMm) {
     const g = EMB.geom;
     const rows = [];
     const wMm = w / pxPerMm, hMm = h / pxPerMm;
@@ -1080,7 +1635,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const py = Math.round(h / 2 - yMm * pxPerMm);
       return px >= 0 && py >= 0 && px < w && py < h && mask[py * w + px];
     };
-    for (let v = -R; v <= R; v += spacingMm) {
+    for (let v = -R + (phaseMm || 0); v <= R; v += spacingMm) {
       // line perpendicular direction (normal) = (-sa, ca); line direction = (ca, sa)
       let runStart = null;
       const fine = Math.min(0.2, spacingMm / 2);
@@ -1159,7 +1714,10 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   }
 
   /* Full pipeline: RGBA buffer -> region descriptors with traced rings (mm). */
-  function analyze(data, w, h, designWidthMm, kColors, skipBg) {
+  function analyze(data, w, h, designWidthMm, kColors, skipBg, opts2) {
+    const photo = !!(opts2 && opts2.photo);
+    const minArea = photo ? 0.5 : 2;   // photos keep small detail regions
+    const minHole = photo ? 0.5 : 1;
     const q = quantize(data, w * h, kColors, skipBg ? { skip: true } : null);
     const pxPerMm = w / designWidthMm;
     const regions = [];
@@ -1167,11 +1725,14 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const comps = components(q.index, w, h, c);
       for (const pix of comps) {
         const areaMm2 = pix.length / (pxPerMm * pxPerMm);
-        if (areaMm2 < 2) continue; // ignore specks < 2 mm^2
+        if (areaMm2 < minArea) continue; // ignore specks
         const mask = maskFromComponent(pix, w, h);
         let ring = traceMask(mask, w, h);
-        if (ring.length < 4) continue;
+        if (ring.length < 4) continue; // sub-pixel specks never trace to a usable outline
+        const rawRing = ring;
         ring = simplify(ring, Math.max(1, pxPerMm * 0.25));
+        if (ring.length < 4) ring = rawRing; // never let simplify collapse a tiny region
+        if (ring.length < 4) continue;
         const ringMm = ring.map((pt) => [(pt[0] - w / 2) / pxPerMm, (h / 2 - pt[1]) / pxPerMm]);
         const ang = pcaAngle(pix, w);
         const per = EMB.geom.polygonPerimeter(ringMm);
@@ -1181,7 +1742,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         for (const hm of holeMasks) {
           const hpix = [];
           for (let k = 0; k < w * h; k++) if (hm[k]) hpix.push(k);
-          if (hpix.length / (pxPerMm * pxPerMm) < 1) continue; // holes under 1 mm2 ignored
+          if (hpix.length / (pxPerMm * pxPerMm) < minHole) continue; // tiny holes ignored
           const hr = simplify(traceMask(hm, w, h), Math.max(1, pxPerMm * 0.25));
           if (hr.length >= 4) holeRings.push(hr.map((pt) => [(pt[0] - w / 2) / pxPerMm, (h / 2 - pt[1]) / pxPerMm]));
         }
@@ -1198,7 +1759,13 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         });
       }
     }
-    regions.sort((a, b) => b.areaMm2 - a.areaMm2);
+    if (photo) {
+      // photostitch layering: light colors sew first, dark details last
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      regions.sort((a, b) => lum(b.color) - lum(a.color));
+    } else {
+      regions.sort((a, b) => b.areaMm2 - a.areaMm2);
+    }
     return regions;
   }
 
@@ -1330,6 +1897,39 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.satinauto;
 })(typeof self !== "undefined" ? self : globalThis);
 
+/* ===== src/optimize.js ===== */
+/* Object-order optimization: group same-color objects to cut thread changes. */
+(function (root) {
+  const EMB = (root.EMB = root.EMB || {});
+
+  /* Count color changes an object order would sew: adjacent objects with
+   * different colors cost one change. */
+  function colorChanges(objects) {
+    let n = 0;
+    for (let i = 1; i < objects.length; i++) {
+      if ((objects[i].color || "") !== (objects[i - 1].color || "")) n++;
+    }
+    return n;
+  }
+
+  /* Stable regroup: colors keep their first-appearance order; objects keep
+   * their relative order inside each color group. Returns a new array. */
+  function groupByColor(objects) {
+    const seen = [], groups = {};
+    for (const o of objects) {
+      const c = o.color || "";
+      if (!(c in groups)) { groups[c] = []; seen.push(c); }
+      groups[c].push(o);
+    }
+    const out = [];
+    for (const c of seen) for (const o of groups[c]) out.push(o);
+    return out;
+  }
+
+  EMB.optimize = { colorChanges, groupByColor };
+  if (typeof module !== "undefined" && module.exports) module.exports = EMB.optimize;
+})(typeof self !== "undefined" ? self : globalThis);
+
 /* ===== src/lettering.js ===== */
 /* Lettering: text (Arabic fully shaped by the canvas engine) -> stitches.
  * Browser-only: needs canvas for glyph rasterisation. */
@@ -1366,7 +1966,41 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     return { mask, w, h, pxPerMm };
   }
 
-  /* Build stitch objects for the text. type: "fill" | "run".
+  /* Pure helper: extract connected components of a binary mask (4-neighbour).
+   * Returns an array of pixel-index arrays. Testable in node (no canvas). */
+  function components(mask, w, h) {
+    const seen = new Uint8Array(w * h);
+    const comps = [];
+    for (let i = 0; i < w * h; i++) {
+      if (!mask[i] || seen[i]) continue;
+      const stack = [i]; seen[i] = 1; const pix = [];
+      while (stack.length) {
+        const cc = stack.pop(); pix.push(cc);
+        const x = cc % w, y = (cc / w) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy, ni = ny * w + nx;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h && mask[ni] && !seen[ni]) { seen[ni] = 1; stack.push(ni); }
+        }
+      }
+      comps.push(pix);
+    }
+    return comps;
+  }
+
+  /* Trace every component of a rendered mask into mm rings centered on the text. */
+  function componentRings(rm) {
+    const A = EMB.autodigitize;
+    const rings = [];
+    for (const pix of components(rm.mask, rm.w, rm.h)) {
+      const mask = A.maskFromComponent(pix, rm.w, rm.h);
+      const ring = A.simplify(A.traceMask(mask, rm.w, rm.h), Math.max(1, rm.pxPerMm * 0.2));
+      if (ring.length < 3) continue;
+      rings.push(ring.map((pt) => [(pt[0] - rm.w / 2) / rm.pxPerMm, (rm.h / 2 - pt[1]) / rm.pxPerMm]));
+    }
+    return rings;
+  }
+
+  /* Build stitch objects for the text. type: "fill" | "run" | "satin".
    * Returns an array of objects the app can add to the project. */
   function toObjects(text, font, sizeMm, o) {
     o = o || {};
@@ -1374,26 +2008,10 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     const rm = renderMask(text, font, sizeMm, o.bold, o.pxPerMm || 8, o.spacingMm || 0);
     const objects = [];
     if (o.type === "run") {
-      // outline each connected component
-      const seen = new Uint8Array(rm.w * rm.h);
-      for (let i = 0; i < rm.w * rm.h; i++) {
-        if (!rm.mask[i] || seen[i]) continue;
-        // flood fill to get this component
-        const stack = [i]; seen[i] = 1; const pix = [];
-        while (stack.length) {
-          const cc = stack.pop(); pix.push(cc);
-          const x = cc % rm.w, y = (cc / rm.w) | 0;
-          for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-            const nx = x + dx, ny = y + dy, ni = ny * rm.w + nx;
-            if (nx >= 0 && ny >= 0 && nx < rm.w && ny < rm.h && rm.mask[ni] && !seen[ni]) { seen[ni] = 1; stack.push(ni); }
-          }
-        }
-        const mask = A.maskFromComponent(pix, rm.w, rm.h);
-        const ring = A.simplify(A.traceMask(mask, rm.w, rm.h), Math.max(1, rm.pxPerMm * 0.2));
-        if (ring.length < 3) continue;
-        const ringMm = ring.map((pt) => [(pt[0] - rm.w / 2) / rm.pxPerMm, (rm.h / 2 - pt[1]) / rm.pxPerMm]);
-        objects.push({ kind: "outline", ring: ringMm });
-      }
+      for (const ringMm of componentRings(rm)) objects.push({ kind: "outline", ring: ringMm });
+    } else if (o.type === "satin") {
+      // per-glyph satin: each connected component becomes an autosatin column object
+      for (const ringMm of componentRings(rm)) objects.push({ kind: "autosatin", ring: ringMm, density: o.density || 0.35 });
     } else {
       const rows = A.maskFill(rm.mask, rm.w, rm.h, rm.pxPerMm, o.density || 0.4, ((o.angleDeg || 0) * Math.PI) / 180, o.stitchLength || 3);
       objects.push({ kind: "fillrows", rows });
@@ -1401,7 +2019,111 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     return { objects, widthMm: rm.w / rm.pxPerMm, heightMm: rm.h / rm.pxPerMm };
   }
 
-  EMB.lettering = { FONTS, renderMask, toObjects };
+  EMB.lettering = { FONTS, renderMask, components, componentRings, toObjects };
+  if (typeof module !== "undefined" && module.exports) module.exports = EMB.lettering;
+})(typeof self !== "undefined" ? self : globalThis);
+
+/* ===== src/stamps.js ===== */
+/* Stamp library: procedurally generated shape rings (star, heart, crescent,
+ * flower, polygon, drop). Pure geometry — testable in node. */
+(function (root) {
+  const EMB = (root.EMB = root.EMB || {});
+
+  /* All functions return a closed-able ring (array of [x,y] mm) centered on 0,0
+   * fitting inside sizeMm. */
+  const SHAPES = {
+    star: { ar: "نجمة", gen: (s) => star(s, 5) },
+    heart: { ar: "قلب", gen: heart },
+    crescent: { ar: "هلال", gen: crescent },
+    flower: { ar: "زهرة", gen: (s) => flower(s, 6) },
+    polygon: { ar: "مضلع", gen: (s) => polygon(s, 6) },
+    drop: { ar: "قطرة", gen: drop },
+  };
+
+  function star(size, points) {
+    const R = size / 2, r = R * 0.42, ring = [];
+    for (let i = 0; i < points * 2; i++) {
+      const a = (Math.PI * i) / points - Math.PI / 2;
+      const rad = i % 2 ? r : R;
+      ring.push([rad * Math.cos(a), rad * Math.sin(a)]);
+    }
+    return ring;
+  }
+
+  function heart(size) {
+    // classic parametric heart, scaled to size
+    const k = size / 34, ring = [];
+    for (let i = 0; i < 48; i++) {
+      const t = (Math.PI * 2 * i) / 48;
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      ring.push([x * k, y * k]); // y up
+    }
+    return ring;
+  }
+
+  function crescent(size) {
+    const R = size / 2, ring = [];
+    // outer arc (bulging right), endpoints at angle ±0.62π
+    const a0 = Math.PI * 0.62;
+    for (let i = 0; i <= 24; i++) {
+      const a = -a0 + (2 * a0 * i) / 24;
+      ring.push([R * Math.cos(a), R * Math.sin(a)]);
+    }
+    // inner curve: quadratic bezier from the top endpoint back to the bottom one,
+    // control point near (0.55R, 0) so the crescent keeps its tips
+    const top = [R * Math.cos(a0), R * Math.sin(a0)];
+    const bot = [R * Math.cos(a0), -R * Math.sin(a0)];
+    const ctl = [R * 0.55, 0];
+    for (let i = 1; i < 24; i++) {
+      const t = i / 24, u = 1 - t;
+      ring.push([
+        u * u * top[0] + 2 * u * t * ctl[0] + t * t * bot[0],
+        u * u * top[1] + 2 * u * t * ctl[1] + t * t * bot[1],
+      ]);
+    }
+    return ring;
+  }
+
+  function flower(size, petals) {
+    const R = size / 2, ring = [];
+    const n = petals * 12;
+    for (let i = 0; i < n; i++) {
+      const a = (Math.PI * 2 * i) / n;
+      const r = R * (0.68 + 0.32 * Math.cos(petals * a));
+      ring.push([r * Math.cos(a), r * Math.sin(a)]);
+    }
+    return ring;
+  }
+
+  function polygon(size, sides) {
+    const R = size / 2, ring = [];
+    for (let i = 0; i < sides; i++) {
+      const a = (Math.PI * 2 * i) / sides - Math.PI / 2;
+      ring.push([R * Math.cos(a), R * Math.sin(a)]);
+    }
+    return ring;
+  }
+
+  function drop(size) {
+    // teardrop: wide rounded bottom narrowing to a soft point at top
+    const R = size / 2, ring = [];
+    for (let i = 0; i < 40; i++) {
+      const a = (Math.PI * 2 * i) / 40;
+      const w = Math.sin(a) * (0.55 + 0.45 * (1 + Math.cos(a)) / 2);
+      ring.push([R * w, -R * Math.cos(a)]);
+    }
+    return ring;
+  }
+
+  function ring(name, sizeMm) {
+    const s = SHAPES[name];
+    if (!s) throw new Error("unknown shape " + name);
+    return s.gen(Math.max(4, sizeMm || 30));
+  }
+
+  EMB.stamps = { SHAPES, ring };
+  if (typeof module !== "undefined" && module.exports) module.exports = EMB.stamps;
 })(typeof self !== "undefined" ? self : globalThis);
 
 /* ===== src/svg.js ===== */
@@ -1467,8 +2189,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   function encodeRecord(x, y, cmd, C) {
     y = -y; // file space is y-down
     let b0 = 0, b1 = 0, b2 = 0;
-    if (cmd === C.JUMP) b2 += bit(7);
-    if (cmd === C.STITCH || cmd === C.JUMP) {
+    if (cmd === C.JUMP || cmd === C.SEQ_EJECT) b2 += bit(7);
+    if (cmd === C.STITCH || cmd === C.JUMP || cmd === C.SEQ_EJECT) {
       b2 += bit(0) + bit(1);
       if (x > 40) { b2 += bit(2); x -= 81; }
       if (x < -40) { b2 += bit(3); x += 81; }
@@ -1496,6 +2218,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       b2 = 0b11000011;
     } else if (cmd === C.END) {
       b2 = 0b11110011;
+    } else if (cmd === C.SEQ_MODE) {
+      b2 = 0b01000011;
     }
     return [b0, b1, b2];
   }
@@ -1567,7 +2291,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       }
     }
     if (name) p.name = name;
-    let x = 0, y = 0;
+    let x = 0, y = 0, sequinMode = false;
     const tc = /TC:.*?\r/g;
     const hstr = String.fromCharCode.apply(null, Array.from(header.slice(0, 400)));
     const matches = hstr.match(/TC:#[0-9a-fA-F]{6},[^,\r]*,?/g) || [];
@@ -1582,7 +2306,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       x += dx / 10; y += dy / 10;
       if ((b2 & 0b11110011) === 0b11110011) { m.end(p); break; }
       else if ((b2 & 0b11000011) === 0b11000011) m.colorChange(p);
-      else if ((b2 & 0b10000011) === 0b10000011) m.jump(p, x, y);
+      else if ((b2 & 0b01000011) === 0b01000011) { m.seqMode(p); sequinMode = !sequinMode; }
+      else if ((b2 & 0b10000011) === 0b10000011) { if (sequinMode) m.seqEject(p, x, y); else m.jump(p, x, y); }
       else m.stitch(p, x, y);
     }
     return p;
@@ -1604,8 +2329,11 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     m.walk(p, 127, (dx, dy, cmd) => {
       if (cmd === C.STITCH) {
         w.u8(dx & 0xff); w.u8(-dy & 0xff);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: EXP has no sequin codes; eject becomes a jump (pyembroidery does the same) */
         w.bytes([0x80, 0x04, dx & 0xff, -dy & 0xff]);
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in EXP */
       } else if (cmd === C.TRIM) {
         w.bytes([0x80, 0x80, 0x07, 0x00]);
       } else if (cmd === C.COLOR_CHANGE || cmd === C.STOP) {
@@ -1683,7 +2411,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     let pointCount = 1;
     for (const s of p.stitches) {
       if (s.cmd === C.STITCH) pointCount += 1;
-      else if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) pointCount += 2;
+      else if (s.cmd === C.JUMP || s.cmd === C.SEQ_EJECT || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) pointCount += 2;
       else if (s.cmd === C.END) break;
     }
     w.u32le(pointCount);
@@ -1705,7 +2433,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 
     m.walk(p, 127, (dx, dy, cmd) => {
       if (cmd === C.STITCH) { w.i8(dx); w.i8(-dy); }
-      else if (cmd === C.JUMP) { w.bytes([0x80, 0x02]); w.i8(dx); w.i8(-dy); }
+      else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) { w.bytes([0x80, 0x02]); w.i8(dx); w.i8(-dy); } /* sequin contingency: eject as jump */
+      else if (cmd === C.SEQ_MODE) { /* no sequin mode in JEF */ }
       else if (cmd === C.COLOR_CHANGE || cmd === C.STOP) { w.bytes([0x80, 0x01]); w.i8(dx); w.i8(-dy); }
       else if (cmd === C.TRIM) { /* JEF trims optional; skip */ }
       else if (cmd === C.END) { /* terminator below */ }
@@ -1851,10 +2580,13 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       if (cmd === C.STITCH) {
         jumping = false;
         writeValue(w, dx, false); writeValue(w, dy, false);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: PEC has no sequin codes; eject becomes a jump */
         jumping = true;
         const flag = init ? JUMP_CODE : TRIM_CODE;
         writeValue(w, dx, true, flag); writeValue(w, dy, true, flag);
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in PEC */
       } else if (cmd === C.COLOR_CHANGE) {
         jumping = false;
         w.bytes([0xfe, 0xb0, colorTwo ? 0x02 : 0x01]);
@@ -2000,8 +2732,10 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         continue;
       }
       const colorCode = pal.nearest(pal.PEC, threads[colorIdx].r, threads[colorIdx].g, threads[colorIdx].b);
-      if (cmd === C.JUMP || cmd === C.TRIM) {
-        while (i < st.length && (st[i].cmd === C.JUMP || st[i].cmd === C.TRIM)) {
+      if (cmd === C.SEQ_MODE) { i++; continue; } /* PEC has no sequin codes */
+      if (cmd === C.JUMP || cmd === C.SEQ_EJECT || cmd === C.TRIM) {
+        /* sequin contingency: eject treated as a jump move */
+        while (i < st.length && (st[i].cmd === C.JUMP || st[i].cmd === C.SEQ_EJECT || st[i].cmd === C.TRIM)) {
           curX = u(st[i].x); curY = u(st[i].y);
           i++;
         }
@@ -2259,7 +2993,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       for (const s of st) {
         if (s.cmd === C.END) { w.bytes([0x80, 0x03]); break; }
         if (s.cmd === C.TRIM) { w.bytes([0x80, 0x03]); continue; }
-        if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) continue;
+        if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP || s.cmd === C.SEQ_MODE || s.cmd === C.SEQ_EJECT) continue; /* VP3 has no sequin codes */
         const dx = u(s.x) - u(lastX), dy = u(s.y) - u(lastY);
         lastX = s.x; lastY = s.y;
         if (dx >= -127 && dx <= 127 && dy >= -127 && dy <= 127) {
@@ -2401,9 +3135,12 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
           w.u8(0x7e);
           w.u16le(dx & 0xffff); w.u16le((-dy) & 0xffff);
         }
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in XXX */
       } else if (cmd === C.TRIM) {
         w.bytes([0x7f, 0x03]); w.i8(0); w.i8(0);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: eject becomes a jump (XXX has no sequin codes) */
         if (dx > -124 && dx < 124 && dy > -124 && dy < 124) {
           w.bytes([0x7f, 0x01]); w.i8(dx); w.i8(-dy);
         } else {
@@ -2501,7 +3238,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   const KIND_AR = {
     fill: "تعبئة", outline: "حدود", run: "غرزة مستقيمة", satin: "ساتان",
     fillrows: "تعبئة نص", stitchfile: "ملف غرز", autosatin: "ساتان تلقائي",
-    cross: "تطريز صليبي", applique: "أبليكيه",
+    cross: "تطريز صليبي", applique: "أبليكيه", rawstitches: "غرز خام", sequin: "ترتر",
   };
 
   /* ---------- pattern building ---------- */
@@ -2514,11 +3251,17 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       density: o.density != null ? o.density : num("density"),
       stitchLength: o.stitchLength != null ? o.stitchLength : num("stitchlen"),
       fillAngle: o.fillAngle != null ? o.fillAngle : num("fillangle"),
+      fillAngleEnd: o.fillAngleEnd != null ? o.fillAngleEnd : num("fillangleend"),
       pullComp: o.pullComp != null ? o.pullComp : num("pullcomp"),
       underlay: o.underlay != null ? o.underlay : $("underlay").checked,
       motif: o.motif != null ? o.motif : $("motif").value,
+      fillStyle: o.fillStyle != null ? o.fillStyle : $("fillstyle").value,
+      runStyle: o.runStyle != null ? o.runStyle : $("runstyle").value,
       cell: o.cell != null ? o.cell : num("cellsize"),
       appliqueWidth: o.appliqueWidth != null ? o.appliqueWidth : num("appwidth"),
+      sequinSize: o.sequinSize != null ? o.sequinSize : num("seqsize"),
+      seqSpacing: o.seqSpacing != null ? o.seqSpacing : num("seqspacing"),
+      seqFix: o.seqFix != null ? o.seqFix : $("seqfix").value,
     });
   }
 
@@ -2549,7 +3292,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     const img = c2.getImageData(0, 0, wPx, hPx).data;
     const mask = new Uint8Array(wPx * hPx);
     for (let i = 0; i < wPx * hPx; i++) mask[i] = img[i * 4 + 3] > 100 ? 1 : 0;
-    const rows = EMB.autodigitize.maskFill(mask, wPx, hPx, pxPerMm, op.density, (op.fillAngle * Math.PI) / 180, op.stitchLength);
+    const rows = EMB.autodigitize.maskFill(mask, wPx, hPx, pxPerMm, op.density, (op.fillAngle * Math.PI) / 180, op.stitchLength, op.phase || 0);
     // maskFill rows are centered on the image center; shift back to design coords
     return rows.map((row) => row.map((pt) => [pt[0] + cx, pt[1] + cy]));
   }
@@ -2559,7 +3302,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   function objStitches(o) {
     const op = objParams(o);
     let key;
-    try { key = JSON.stringify([o.kind, o.ring, o.holes, o.pts, o.railA, o.railB, o.rows, o.color, op]); }
+    try { key = JSON.stringify([o.kind, o.ring, o.holes, o.pts, o.railA, o.railB, o.rows, o.color, o.blend, o.blendColor, op]); }
     catch (e) { key = null; }
     if (key && o._cache && o._cache.key === key) return o._cache.stitches;
     const tp = M.pattern("tmp");
@@ -2578,13 +3321,22 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       return;
     }
     if (o.kind === "fill") {
+      const blend = !!(o.blend && o.blendColor && o.blendColor !== o.color);
+      const opA = blend ? Object.assign({}, op, { density: op.density * 2 }) : op;
+      const opB = blend ? Object.assign({}, op, { density: op.density * 2, phase: op.density, underlay: false, motif: "none" }) : null;
       if (o.holes && o.holes.length) {
-        const rows = rasterFillRows(o.ring, o.holes, op);
-        for (const row of rows) {
-          M.travel(tp, row[0][0], row[0][1], op.trimAt);
-          for (const q of row) M.stitch(tp, q[0], q[1]);
-        }
-      } else S.emitFill(tp, o.ring, op);
+        const emitRows2 = (rows) => {
+          for (const row of rows) {
+            M.travel(tp, row[0][0], row[0][1], op.trimAt);
+            for (const q of row) M.stitch(tp, q[0], q[1]);
+          }
+        };
+        emitRows2(rasterFillRows(o.ring, o.holes, opA));
+        if (blend) { M.colorChange(tp); emitRows2(rasterFillRows(o.ring, o.holes, opB)); }
+      } else {
+        S.emitFill(tp, o.ring, opA);
+        if (blend) { M.colorChange(tp); S.emitFill(tp, o.ring, opB); }
+      }
     }
     else if (o.kind === "outline") {
       S.emitOutline(tp, o.ring, op);
@@ -2595,6 +3347,14 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     else if (o.kind === "autosatin") EMB.satinauto.emitAutoSatin(tp, o.ring, op);
     else if (o.kind === "cross") S.emitCross(tp, o.ring, op);
     else if (o.kind === "applique") S.emitApplique(tp, o.ring, op);
+    else if (o.kind === "sequin") S.emitSequin(tp, o.pts, op);
+    else if (o.kind === "rawstitches") {
+      for (const seg of o.segs) {
+        if (!seg.length) continue;
+        M.travel(tp, seg[0][0], seg[0][1], op.trimAt);
+        for (const q of seg) M.stitch(tp, q[0], q[1]);
+      }
+    }
     else if (o.kind === "fillrows") {
       for (const row of o.rows) {
         M.travel(tp, row[0][0], row[0][1], op.trimAt);
@@ -2610,6 +3370,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       else if (s.cmd === C.TRIM) M.trim(p);
       else if (s.cmd === C.COLOR_CHANGE) M.colorChange(p);
       else if (s.cmd === C.STOP) M.stop(p);
+      else if (s.cmd === C.SEQ_MODE) M.seqMode(p);
+      else if (s.cmd === C.SEQ_EJECT) M.seqEject(p, s.x, s.y);
     }
   }
 
@@ -2629,8 +3391,16 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       for (const o of state.objects) {
         threadFor(o.kind === "stitchfile" ? (o.color || "#888888") : o.color);
         appendCmds(p, objStitches(o));
+        if (o.kind === "fill" && o.blend && o.blendColor && o.blendColor !== o.color) {
+          // the blend pass switched threads inside the object; keep the tracker honest
+          const [r2, g2, b2] = hexToRgb(o.blendColor);
+          let idx = p.threads.findIndex((t) => t.r === r2 && t.g === g2 && t.b === b2);
+          if (idx < 0) idx = M.addThread(p, r2, g2, b2, o.blendColor);
+          curThread = idx;
+        }
       }
       M.end(p);
+      S.applyTies(p, { tieInOut: $("ties") ? $("ties").checked : true });
       state.pattern = p;
     } catch (err) {
       state.pattern = null;
@@ -2656,6 +3426,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     const max = p.stitches.length;
     $("simprogress").max = Math.max(1, max);
     if (state.sim.idx === Infinity) $("simprogress").value = max;
+    $("health").innerHTML = healthHtml();
   }
 
   /* ---------- rendering ---------- */
@@ -2700,15 +3471,37 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       for (let x = cx % step; x < cv.width; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke(); }
       for (let y = cy % step; y < cv.height; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
     }
-    // hoop 100x100
-    const a = toScreen(-50, -50), b = toScreen(50, 50);
-    ctx.strokeStyle = "#3a4a5e";
+    // hoop (selectable size) + overflow warning
+    const hw = (state.hoop ? state.hoop.w : 100) / 2, hh = (state.hoop ? state.hoop.h : 100) / 2;
+    const a = toScreen(-hw, -hh), b = toScreen(hw, hh);
+    const over = state.pattern && (() => { const bb = M.bounds(state.pattern); return bb[0] < -hw || bb[2] > hw || bb[1] < -hh || bb[3] > hh; })();
+    ctx.strokeStyle = over ? "#c05a3a" : "#3a4a5e";
     ctx.setLineDash([6, 4]);
     ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
     ctx.setLineDash([]);
-    ctx.fillStyle = "#3a4a5e";
+    ctx.fillStyle = over ? "#c05a3a" : "#3a4a5e";
     ctx.font = (11 * dpr) + "px sans-serif";
-    ctx.fillText("١٠٠×١٠٠", a[0] + 4 * dpr, a[1] + 13 * dpr);
+    ctx.fillText(state.hoop ? state.hoop.name : "100×100", a[0] + 4 * dpr, a[1] + 13 * dpr);
+    // rulers (mm) along bottom and left edges
+    const stepMm = state.view.scale * dpr >= 6 ? 10 : state.view.scale * dpr >= 2.4 ? 50 : 100;
+    if (state.view.scale * dpr >= 1.2) {
+      ctx.strokeStyle = "#2c3a4a"; ctx.fillStyle = "#4a5c72";
+      ctx.font = (9 * dpr) + "px sans-serif";
+      const mmAtPx = (px, py) => [(px - cv.width / 2) / dpr / state.view.scale - state.view.ox / state.view.scale,
+                                  -((py - cv.height / 2) / dpr / state.view.scale - state.view.oy / state.view.scale)];
+      const mmL = mmAtPx(0, 0)[0], mmR = mmAtPx(cv.width, 0)[0];
+      const mmT = mmAtPx(0, 0)[1], mmB = mmAtPx(0, cv.height)[1];
+      for (let x = Math.ceil(mmL / stepMm) * stepMm; x <= mmR; x += stepMm) {
+        const sxp = toScreen(x, 0)[0];
+        ctx.beginPath(); ctx.moveTo(sxp, cv.height); ctx.lineTo(sxp, cv.height - 6 * dpr); ctx.stroke();
+        ctx.fillText(String(x), sxp + 2 * dpr, cv.height - 8 * dpr);
+      }
+      for (let y = Math.ceil(mmB / stepMm) * stepMm; y <= mmT; y += stepMm) {
+        const syp = toScreen(0, y)[1];
+        ctx.beginPath(); ctx.moveTo(0, syp); ctx.lineTo(6 * dpr, syp); ctx.stroke();
+        ctx.fillText(String(y), 8 * dpr, syp - 2 * dpr);
+      }
+    }
   }
 
   function drawStitches(p) {
@@ -2722,8 +3515,18 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       if (s.cmd === C.COLOR_CHANGE) { ti = Math.min(ti + 1, p.threads.length - 1); prev = null; continue; }
       if (s.cmd === C.STOP) { prev = null; continue; }
       if (s.cmd === C.TRIM) { prev = null; continue; }
+      if (s.cmd === C.SEQ_MODE) { continue; }
       if (s.cmd === C.END) break;
       const pt = toScreen(s.x, s.y);
+      if (s.cmd === C.SEQ_EJECT) {
+        // draw a sequin disc (nominal 5 mm) at the drop point
+        ctx.strokeStyle = "rgb(" + col.r + "," + col.g + "," + col.b + ")";
+        ctx.fillStyle = "rgba(" + col.r + "," + col.g + "," + col.b + ",0.35)";
+        ctx.beginPath(); ctx.arc(pt[0], pt[1], Math.max(2, state.view.scale * 2.5), 0, 6.3);
+        ctx.fill(); ctx.stroke();
+        prev = pt;
+        continue;
+      }
       if (s.cmd === C.JUMP) {
         if (prev) {
           ctx.strokeStyle = "#5a6a7d66";
@@ -2769,6 +3572,25 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       }
       else if (o.kind === "autosatin") poly(o.ring, true);
       else if (o.kind === "run") poly(o.pts, false);
+      else if (o.kind === "sequin") {
+        poly(o.pts, false);
+        // exact sequin discs at each drop point
+        const g2 = EMB.geom, op2 = objParams(o);
+        const size = Math.max(2, op2.sequinSize || 5);
+        const step = Math.max(size, op2.seqSpacing || size * 1.2);
+        if (o.pts && o.pts.length >= 2) {
+          for (const q of g2.resample(o.pts, step)) {
+            const s = toScreen(q[0], q[1]);
+            ctx.beginPath(); ctx.arc(s[0], s[1], (size / 2) * state.view.scale, 0, 6.3);
+            ctx.stroke();
+          }
+        }
+      }
+      else if (o.kind === "rawstitches") {
+        ctx.lineWidth = 1;
+        for (const seg of o.segs) poly(seg, false);
+        ctx.lineWidth = i === state.selected ? 3 : 1.5;
+      }
       else if (o.kind === "satin") { poly(o.railA, false); poly(o.railB, false); }
       else if (o.kind === "fillrows") {
         ctx.lineWidth = 1;
@@ -2805,15 +3627,19 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     }
   }
 
-  /* ---------- interaction ---------- */
+  /* ---------- interaction (pointer events: mouse + touch + pinch) ---------- */
   let panning = null;
   let dragVtx = null; // {part, idx} vertex being dragged in edit mode
-  cv.addEventListener("mousedown", (e) => {
+  const pointers = new Map(); // active pointerId -> {x,y}
+  let pinch = null; // {d, scale, cx, cy, ox, oy}
+  let lastTap = { t: 0, x: 0, y: 0 };
+  let lastTouchDbl = 0; // guard so a touch double-tap isn't also handled by dblclick
+
+  function toolDown(pt, e) {
     if (state.tool === "pan") { panning = { x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy }; return; }
     if (state.tool === "zoom") { state.view.scale = Math.min(60, state.view.scale * 1.25); draw(); return; }
-    const pt = toMm(e.clientX, e.clientY);
-    if (["run", "fill", "satin", "cross", "applique"].includes(state.tool)) {
-      state.draft.push(pt);
+    if (["run", "fill", "satin", "cross", "applique", "sequin"].includes(state.tool)) {
+      state.draft.push(snapPt(pt));
       draw();
     } else if (state.tool === "select") {
       selectAt(pt);
@@ -2824,11 +3650,36 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       else selectAt(pt);
       draw();
     }
+  }
+  cv.addEventListener("pointerdown", (e) => {
+    if (cv.setPointerCapture) try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [p1, p2] = [...pointers.values()];
+      pinch = { d: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)), scale: state.view.scale,
+                cx: (p1.x + p2.x) / 2, cy: (p1.y + p2.y) / 2, ox: state.view.ox, oy: state.view.oy };
+      panning = null; dragVtx = null;
+      return;
+    }
+    if (pointers.size > 1) return;
+    if (e.pointerType === "touch") {
+      const now = performance.now();
+      if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 28) {
+        lastTap = { t: 0, x: 0, y: 0 };
+        lastTouchDbl = now;
+        pointers.delete(e.pointerId);
+        if (state.tool === "edit") insertVertexAt(toMm(e.clientX, e.clientY));
+        else finishDraft();
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    toolDown(toMm(e.clientX, e.clientY), e);
   });
   function findVertex(pt) {
     const o = state.objects[state.selected];
     if (!o) return null;
-    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.pts ? [o.pts] : [];
+    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.segs ? o.segs : o.pts ? [o.pts] : [];
     let best = null, bd = Math.max(1.2, 8 / state.view.scale); // mm tolerance
     for (const part of parts) {
       for (let i = 0; i < part.length; i++) {
@@ -2838,7 +3689,18 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     }
     return best;
   }
-  window.addEventListener("mousemove", (e) => {
+  window.addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const dpr = window.devicePixelRatio || 1;
+      const [p1, p2] = [...pointers.values()];
+      const d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (d > 0) state.view.scale = Math.max(0.5, Math.min(60, pinch.scale * d / pinch.d));
+      state.view.ox = pinch.ox + ((p1.x + p2.x) / 2 - pinch.cx) / dpr;
+      state.view.oy = pinch.oy + ((p1.y + p2.y) / 2 - pinch.cy) / dpr;
+      draw();
+      return;
+    }
     if (panning) {
       const dpr = window.devicePixelRatio || 1;
       state.view.ox = panning.ox + (e.clientX - panning.x) / dpr;
@@ -2851,8 +3713,15 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       draw();
     }
   });
-  window.addEventListener("mouseup", () => { panning = null; dragVtx = null; });
+  function pointerEnd(e) {
+    pointers.delete(e.pointerId);
+    if (pinch && pointers.size < 2) pinch = null;
+    panning = null; dragVtx = null;
+  }
+  window.addEventListener("pointerup", pointerEnd);
+  window.addEventListener("pointercancel", pointerEnd);
   cv.addEventListener("dblclick", (e) => {
+    if (performance.now() - lastTouchDbl < 500) return; // already handled as touch double-tap
     if (state.tool === "edit") { insertVertexAt(toMm(e.clientX, e.clientY)); return; }
     finishDraft();
   });
@@ -2865,7 +3734,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   function insertVertexAt(pt) {
     const o = state.objects[state.selected];
     if (!o) return;
-    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.pts ? [o.pts] : [];
+    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.segs ? o.segs : o.pts ? [o.pts] : [];
     const tol = Math.max(1.5, 10 / state.view.scale);
     let best = null, bd = tol;
     for (const part of parts) {
@@ -2893,7 +3762,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   function deleteVertexNear() {
     const o = state.objects[state.selected];
     if (!o || !state.lastEditPt) return;
-    const minLen = (part) => (o.railA ? 2 : o.pts && !o.ring ? 2 : 3);
+    const minLen = (part) => (o.railA || o.segs ? 2 : o.pts && !o.ring ? 2 : 3);
     const v = findVertex(state.lastEditPt);
     if (!v) return;
     if (v.part.length <= minLen(v.part)) { toast("لا يمكن حذف المزيد — الشكل يحتاج " + minLen(v.part) + " نقاط على الأقل"); return; }
@@ -2912,7 +3781,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
     if (!e.ctrlKey && !e.metaKey) {
-      const map = { v: "select", e: "edit", r: "run", s: "satin", f: "fill", x: "cross", a: "applique" };
+      const map = { v: "select", e: "edit", r: "run", s: "satin", f: "fill", x: "cross", a: "applique", t: "sequin" };
       const t = map[e.key.toLowerCase()];
       if (t) {
         const btn = document.querySelector('#tools [data-tool="' + t + '"]');
@@ -2925,6 +3794,10 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     if (state.tool === "run" && state.draft.length >= 2) {
       snapshot();
       state.objects.push({ kind: "run", pts: state.draft.slice(), color: $("curcolor").value });
+      state.draft = [];
+    } else if (state.tool === "sequin" && state.draft.length >= 2) {
+      snapshot();
+      state.objects.push({ kind: "sequin", pts: state.draft.slice(), color: $("curcolor").value });
       state.draft = [];
     } else if (["fill", "cross", "applique"].includes(state.tool) && state.draft.length >= 3) {
       snapshot();
@@ -2949,7 +3822,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     let best = -1, bd = 3; // mm tolerance
     for (let i = 0; i < state.objects.length; i++) {
       const o = state.objects[i];
-      const pts = o.ring || o.pts || o.railA || (o.rows && o.rows[0]) || [];
+      const pts = o.ring || o.pts || o.railA || (o.segs && o.segs[0]) || (o.rows && o.rows[0]) || [];
       for (const q of pts) {
         const d = Math.hypot(q[0] - pt[0], q[1] - pt[1]);
         if (d < bd) { bd = d; best = i; }
@@ -3032,9 +3905,14 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     if (o.density != null) $("density").value = o.density;
     if (o.stitchLength != null) $("stitchlen").value = o.stitchLength;
     if (o.fillAngle != null) $("fillangle").value = o.fillAngle;
+    if (o.fillAngleEnd != null) $("fillangleend").value = o.fillAngleEnd;
     if (o.pullComp != null) $("pullcomp").value = o.pullComp;
     if (o.underlay != null) $("underlay").checked = o.underlay;
     if (o.motif != null) $("motif").value = o.motif;
+    if (o.runStyle != null) $("runstyle").value = o.runStyle;
+    if (o.fillStyle != null) $("fillstyle").value = o.fillStyle;
+    $("blendon").checked = !!o.blend;
+    if (o.blendColor) $("blendcolor").value = o.blendColor;
     syncParamLabels();
   }
 
@@ -3042,10 +3920,11 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     $("densval").textContent = num("density");
     $("slenval").textContent = num("stitchlen");
     $("angval").textContent = num("fillangle");
+    $("angendval").textContent = num("fillangleend");
     $("pcval").textContent = num("pullcomp");
   }
 
-  ["density", "stitchlen", "fillangle", "pullcomp", "underlay", "motif"].forEach((id) => {
+  ["density", "stitchlen", "fillangle", "fillangleend", "pullcomp", "underlay", "motif", "runstyle", "fillstyle"].forEach((id) => {
     $(id).addEventListener("input", () => {
       syncParamLabels();
       const o = state.objects[state.selected];
@@ -3053,9 +3932,24 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         o.density = num("density");
         o.stitchLength = num("stitchlen");
         o.fillAngle = num("fillangle");
+        o.fillAngleEnd = num("fillangleend");
         o.pullComp = num("pullcomp");
         o.underlay = $("underlay").checked;
         o.motif = $("motif").value;
+        o.runStyle = $("runstyle").value;
+        o.fillStyle = $("fillstyle").value;
+        o._cache = null;
+      }
+      state.dirty = true;
+      draw();
+    });
+  });
+  ["blendon", "blendcolor"].forEach((id) => {
+    $(id).addEventListener("input", () => {
+      const o = state.objects[state.selected];
+      if (o) {
+        o.blend = $("blendon").checked;
+        o.blendColor = $("blendcolor").value;
         o._cache = null;
       }
       state.dirty = true;
@@ -3083,7 +3977,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     lastSnap = now;
     snapshot();
   }
-  ["density", "stitchlen", "fillangle", "pullcomp", "motif", "underlay", "cellsize", "appwidth", "curcolor"].forEach((id) => {
+  ["density", "stitchlen", "fillangle", "fillangleend", "pullcomp", "motif", "runstyle", "fillstyle", "underlay", "cellsize", "appwidth", "curcolor"].forEach((id) => {
     $(id).addEventListener("focus", snapshotPre);
     $(id).addEventListener("pointerdown", snapshotPre);
   });
@@ -3118,6 +4012,16 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       refresh();
     } catch (e) { toast("تعذّرت الإعادة"); }
   }
+  /* header/tool buttons (touch-friendly equivalents of keyboard shortcuts) */
+  $("undobtn").addEventListener("click", undo);
+  $("redobtn").addEventListener("click", redo);
+  $("finishbtn").addEventListener("click", () => { finishDraft(); });
+  $("delvtxbtn").addEventListener("click", () => {
+    if (state.tool !== "edit") { toast("فعّل أداة «تحرير النقاط» ثم المس بجانب النقطة"); return; }
+    if (!state.lastEditPt) { toast("المس بجانب النقطة التي تريد حذفها أولًا"); return; }
+    deleteVertexNear();
+  });
+  $("sidebtn").addEventListener("click", () => $("side").classList.toggle("open"));
   function autosave() {
     clearTimeout(autosave.t);
     autosave.t = setTimeout(() => {
@@ -3171,11 +4075,14 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 
   $("analyze").addEventListener("click", () => {
     if (!state.img) return;
+    const photoMode = $("imgphoto").checked;
+    if (photoMode && (!$("imgcolors").value || num("imgcolors") < 5)) $("imgcolors").value = "8";
     const regions = EMB.autodigitize.analyze(
       state.img.data, state.img.w, state.img.h,
       Math.max(10, num("imgwidth") || 80),
       Math.max(1, Math.min(12, num("imgcolors") || 4)),
-      $("imgskipbg").checked
+      $("imgskipbg").checked,
+      { photo: photoMode }
     );
     state.regions = regions;
     const el = $("regions");
@@ -3188,14 +4095,15 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       sw.className = "sw"; sw.style.cssText = "width:16px;height:16px;border-radius:4px;display:inline-block;background:rgb(" + r.color.join(",") + ")";
       const sel = document.createElement("select");
       sel.innerHTML = '<option value="fill">تعبئة</option><option value="autosatin">ساتان تلقائي (رفيع)</option><option value="outline">حدود فقط</option><option value="none">تجاهل</option>';
-      sel.value = r.thin ? "autosatin" : "fill";
+      sel.value = ($("imgphoto").checked) ? "fill" : (r.thin ? "autosatin" : "fill");
       const info = document.createElement("span");
       info.textContent = r.areaMm2.toFixed(0) + " مم²" + (r.holes && r.holes.length ? " · " + r.holes.length + " ثقب" : "") + " · زاوية " + r.suggestedFillAngle.toFixed(0) + "°";
       d.appendChild(sw); d.appendChild(sel); d.appendChild(info);
       el.appendChild(d);
     });
     $("addregions").classList.remove("hidden");
-    toast("وُجدت " + regions.length + " منطقة — راجع الأنواع ثم «أضف المناطق»");
+    toast("وُجدت " + regions.length + " منطقة — راجع الأنواع ثم «أضف المناطق»" +
+      ($("imgphoto").checked ? " · PhotoStitch: مرتّبة فاتح→غامق، كلها تعبئة" : ""));
   });
 
   $("addregions").addEventListener("click", () => {
@@ -3264,6 +4172,342 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     } catch (err) { toast("تعذر توليد النص: " + err.message); }
   });
 
+  /* ---------- stamps (shape library) ---------- */
+  Object.keys(EMB.stamps.SHAPES).forEach((k) => {
+    const op3 = document.createElement("option");
+    op3.value = k; op3.textContent = EMB.stamps.SHAPES[k].ar;
+    $("stampsel").appendChild(op3);
+  });
+  $("stampadd").addEventListener("click", () => {
+    try {
+      const ring = EMB.stamps.ring($("stampsel").value, num("stampsize") || 35);
+      const kind = $("stampkind").value;
+      const o = { kind: kind === "contour" ? "fill" : kind, ring, color: $("curcolor").value };
+      if (kind === "contour") o.fillStyle = "contour";
+      if (kind === "autosatin") o.density = 0.35;
+      snapshot();
+      state.objects.push(o);
+      state.selected = state.objects.length - 1;
+      refresh();
+      const n = objStitches(o).filter((s) => s.cmd === C.STITCH).length;
+      if (n === 0) {
+        toast("⚠ الشكل أعرض من قدرة الساتان (~١٠ مم) — غيّر الأسلوب إلى تعبئة أو صغّر الحجم");
+      } else {
+        toast("أُضيف الشكل — عدّل إعداداته من لوحة الغرز");
+      }
+    } catch (err) { toast("تعذر توليد الشكل: " + err.message); }
+  });
+
+  /* ---------- hoop + health panel ---------- */
+  S.HOOPS.forEach((h, i2) => {
+    const op2 = document.createElement("option");
+    op2.value = i2; op2.textContent = h.name + " مم";
+    $("hoopsel").appendChild(op2);
+  });
+  state.hoop = S.HOOPS[0];
+  $("hoopsel").addEventListener("change", () => { state.hoop = S.HOOPS[$("hoopsel").value | 0]; draw(); updateStats(); });
+  $("machspeed").addEventListener("change", updateStats);
+
+  function healthHtml() {
+    const p = state.pattern;
+    if (!p || !p.stitches.length) return "";
+    const a = S.analyzePattern(p, parseInt($("machspeed").value, 10) || 600);
+    const mm = Math.floor(a.seconds / 60), ss = a.seconds % 60;
+    const rows = [
+      "الغرز: " + a.stitches,
+      "طول الغرزة: وسط " + a.avgLen.toFixed(2) + " · أقصر " + a.minLen.toFixed(2) + " · أطول " + a.maxLen.toFixed(2) + " مم",
+      "قفزات: " + a.jumps + " · قصّات: " + a.trims + " · تبديلات لون: " + a.changes + (a.stops ? " · توقفات: " + a.stops : "") + (a.sequins ? " · ترتر: " + a.sequins : ""),
+      "الزمن التقديري عند " + ($("machspeed").value) + " غ/د: " + mm + " د " + ss + " ث",
+    ];
+    const warn = [];
+    if (a.maxLen > 12) warn.push("⚠ توجد غرز أطول من ١٢ مم — خطر شدّ الخيط؛ قسّمها أو زد الكثافة");
+    if (a.shortCount > Math.max(20, a.stitches * 0.03)) warn.push("⚠ غرز قصيرة جدًا كثيرة (" + a.shortCount + ") — قد تثقب القماش أو تكسر الإبرة؛ زد الكثافة أو بسّط الشكل");
+    const b = M.bounds(p), hw = state.hoop.w / 2, hh = state.hoop.h / 2;
+    if (b[0] < -hw || b[2] > hw || b[1] < -hh || b[3] > hh) warn.push("⚠ التصميم يتجاوز الطوق المحدد (" + state.hoop.name + " مم)");
+    if (a.changes > 8) warn.push("⚠ تبديلات لون كثيرة (" + a.changes + ") — فكّر بدمج عناصر نفس اللون");
+    return rows.join("<br>") + (warn.length ? '<br><span style="color:#e8a03f">' + warn.join("<br>") + "</span>" : "");
+  }
+
+  /* ---------- explode to raw stitches ---------- */
+  $("explode").addEventListener("click", () => {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return; }
+    if (o.kind === "rawstitches" || o.kind === "stitchfile") { toast("هذا العنصر غرز بالفعل"); return; }
+    snapshot();
+    const cmds = objStitches(o);
+    const segs = [];
+    let cur = null;
+    for (const s of cmds) {
+      if (s.cmd === C.STITCH) {
+        if (!cur) { cur = []; segs.push(cur); }
+        cur.push([s.x, s.y]);
+      } else if (s.cmd === C.JUMP || s.cmd === C.TRIM || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) {
+        cur = null;
+        if (s.cmd === C.JUMP && s.x != null) { cur = [[s.x, s.y]]; segs.push(cur); }
+      }
+    }
+    const nPts = segs.reduce((a2, sg) => a2 + sg.length, 0);
+    state.objects[state.selected] = { kind: "rawstitches", segs, color: o.color };
+    refresh();
+    toast("حُوّل إلى " + nPts + " نقطة غرزة في " + segs.length + " مقطع — عدّلها بأداة تحرير النقاط", 5000);
+  });
+
+  /* ---------- batch export ---------- */
+  $("exp-all").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const fmts = ["dst", "pes", "pes6", "jef", "exp", "vp3", "xxx"];
+    const lines = [];
+    for (const f of fmts) lines.push(exportFmt(f, true));
+    $("verify").innerHTML = lines.join("<br>");
+    toast("صُدّرت " + fmts.length + " ملفات — تحقق من تنزيلات المتصفح", 5000);
+  });
+
+  /* ---------- design transforms (selected object) ---------- */
+  function pointLists(o) {
+    const lists = [];
+    if (o.ring) lists.push(o.ring);
+    (o.holes || []).forEach((h) => lists.push(h));
+    if (o.pts) lists.push(o.pts);
+    if (o.railA) { lists.push(o.railA); lists.push(o.railB); }
+    (o.rows || []).forEach((r) => lists.push(r));
+    (o.segs || []).forEach((sg) => lists.push(sg));
+    return lists;
+  }
+  function xformSelected(f) {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return null; }
+    snapshot();
+    if (o.kind === "stitchfile") {
+      for (const s of o.pattern.stitches) { if (s.x != null) { const q = f([s.x, s.y]); s.x = q[0]; s.y = q[1]; } }
+    } else {
+      for (const L of pointLists(o)) for (let i = 0; i < L.length; i++) L[i] = f(L[i]);
+    }
+    refresh();
+    return o;
+  }
+  function objBounds(o) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const eat = (p) => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); };
+    if (o.kind === "stitchfile") { for (const s of o.pattern.stitches) if (s.x != null) eat([s.x, s.y]); }
+    else for (const L of pointLists(o)) for (const p of L) eat(p);
+    return x0 === Infinity ? null : [x0, y0, x1, y1];
+  }
+  $("xscale").addEventListener("click", () => {
+    const k = (parseFloat($("scalepct").value) || 100) / 100;
+    if (k <= 0.05 || k > 10) { toast("نسبة غير معقولة"); return; }
+    const o = xformSelected((p) => [p[0] * k, p[1] * k]);
+    if (!o) return;
+    if ((o.kind === "rawstitches" || o.kind === "stitchfile") && Math.abs(k - 1) > 0.08)
+      toast("تنبيه: غرز خام/ملف غرز — الكثافة تغيّرت مع التكبير؛ الأفضل تكبير العناصر القابلة للإعداد قبل التحويل", 5000);
+    else toast("كُبّر العنصر " + Math.round(k * 100) + "%");
+  });
+  $("xscaleall").addEventListener("click", () => {
+    const k = (parseFloat($("scaleallpct").value) || 100) / 100;
+    if (k <= 0.05 || k > 10) { toast("نسبة غير معقولة"); return; }
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, any = false;
+    for (const o of state.objects) {
+      const b = objBounds(o);
+      if (b) { any = true; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
+    }
+    if (!any) return;
+    snapshot();
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const f = (p) => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k];
+    let rawWarn = false;
+    for (const o of state.objects) {
+      if (o.kind === "stitchfile") {
+        for (const s of o.pattern.stitches) { if (s.x != null) { const q = f([s.x, s.y]); s.x = q[0]; s.y = q[1]; } }
+        if (Math.abs(k - 1) > 0.08) rawWarn = true;
+      } else {
+        for (const L of pointLists(o)) for (let i = 0; i < L.length; i++) L[i] = f(L[i]);
+        if (o.kind === "rawstitches" && Math.abs(k - 1) > 0.08) rawWarn = true;
+      }
+      o._cache = null;
+    }
+    refresh();
+    toast(rawWarn
+      ? "حُجّم التصميم كاملًا — تنبيه: العناصر الخام/ملفات الغرز تغيّرت كثافتها مع التحجيم"
+      : "حُجّم التصميم كاملًا " + Math.round(k * 100) + "% وأُعيد توليد الغرز بنفس الكثافة");
+  });
+  $("xrot").addEventListener("click", () => {
+    const deg = parseFloat($("rotdeg").value) || 0;
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    xformSelected((p) => {
+      const dx = p[0] - cx, dy = p[1] - cy;
+      return [cx + dx * ca - dy * sa, cy + dx * sa + dy * ca];
+    });
+    toast("دُوّر العنصر " + deg + "°");
+  });
+  $("xmirrorh").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cx = (b[0] + b[2]) / 2;
+    xformSelected((p) => [2 * cx - p[0], p[1]]);
+    toast("عُكس العنصر أفقيًا");
+  });
+  $("xmirrorv").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cy = (b[1] + b[3]) / 2;
+    xformSelected((p) => [p[0], 2 * cy - p[1]]);
+    toast("عُكس العنصر عموديًا");
+  });
+  $("xcenter").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const dx = -(b[0] + b[2]) / 2, dy = -(b[1] + b[3]) / 2;
+    xformSelected((p) => [p[0] + dx, p[1] + dy]);
+    toast("وُسّط العنصر في الطوق");
+  });
+  $("echobtn").addEventListener("click", () => {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return; }
+    if (!o.ring) { toast("الأطياف تعمل على العناصر ذات المحيط (تعبئة/حدود/ساتان تلقائي/صليبي/أبليكيه)"); return; }
+    const n = Math.max(1, Math.min(12, $("echocount").value | 0));
+    const sp = Math.max(0.5, num("echospace") || 2);
+    const g = EMB.geom;
+    snapshot();
+    let added = 0;
+    for (let i = 1; i <= n; i++) {
+      const off = g.offsetRing(o.ring, i * sp, true);
+      if (off.length < 3 || !(Math.abs(g.polygonArea(off)) > Math.abs(g.polygonArea(o.ring)))) continue;
+      state.objects.push({ kind: "outline", ring: off, color: o.color || $("curcolor").value });
+      added++;
+    }
+    refresh();
+    toast(added ? "أُضيفت " + added + " أطياف حول العنصر — تُخاط بعده بالترتيب" : "تعذر توليد الأطياف لهذا الشكل");
+  });
+  $("basting").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    const b = M.bounds(p), m2 = 3;
+    snapshot();
+    state.objects.push({
+      kind: "run",
+      pts: [[b[0] - m2, b[1] - m2], [b[2] + m2, b[1] - m2], [b[2] + m2, b[3] + m2], [b[0] - m2, b[3] + m2], [b[0] - m2, b[1] - m2]],
+      color: "#7f8c9b", stitchLength: 5,
+    });
+    state.selected = state.objects.length - 1;
+    refresh();
+    toast("أُضيف إطار تثبيت بغرز ٥ مم — يُخاط أولًا إن بقي أول العناصر، انقله بالترتيب ▲▼");
+  });
+  // styled file pickers: show chosen name
+  ["imgfile", "svgfile", "desfile"].forEach((id) => {
+    const inp = $(id), nm = $(id + "-name");
+    if (inp && nm) inp.addEventListener("change", () => { nm.textContent = inp.files[0] ? inp.files[0].name : ""; });
+  });
+
+  /* ---------- color-change optimizer + PNG preview + snap ---------- */
+  $("optcolors").addEventListener("click", () => {
+    if (state.objects.length < 2) { toast("أضف عنصرين على الأقل"); return; }
+    const before = EMB.optimize.colorChanges(state.objects);
+    const grouped = EMB.optimize.groupByColor(state.objects);
+    const after = EMB.optimize.colorChanges(grouped);
+    if (after === before) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
+    snapshot();
+    state.objects = grouped;
+    refresh();
+    toast("أُعيد الترتيب: تبديلات اللون " + before + " ← " + after);
+  });
+
+  /* Render the pattern to an offscreen canvas (white fabric look) for previews. */
+  function renderPreview(p, W, H) {
+    const cv2 = document.createElement("canvas");
+    cv2.width = W; cv2.height = H;
+    const c2 = cv2.getContext("2d");
+    c2.fillStyle = "#f4f1ea"; c2.fillRect(0, 0, W, H);
+    const b = M.bounds(p);
+    const dw = Math.max(1e-6, b[2] - b[0]), dh = Math.max(1e-6, b[3] - b[1]);
+    const scale = Math.min((W - 60) / dw, (H - 60) / dh);
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const P = (x, y) => [W / 2 + (x - cx) * scale, H / 2 - (y - cy) * scale];
+    let ti = 0, prev = null;
+    c2.lineWidth = Math.max(0.7, scale * 0.16);
+    c2.lineCap = "round";
+    for (const s of p.stitches) {
+      if (s.cmd === C.COLOR_CHANGE) { ti = Math.min(ti + 1, p.threads.length - 1); prev = null; continue; }
+      if (s.cmd === C.TRIM || s.cmd === C.STOP) { prev = null; continue; }
+      if (s.cmd === C.END) break;
+      if (s.cmd === C.JUMP) { prev = null; continue; }
+      const t = p.threads[ti] || { r: 40, g: 40, b: 40 };
+      const q = P(s.x, s.y);
+      if (prev) {
+        c2.strokeStyle = "rgb(" + t.r + "," + t.g + "," + t.b + ")";
+        c2.beginPath(); c2.moveTo(prev[0], prev[1]); c2.lineTo(q[0], q[1]); c2.stroke();
+      }
+      prev = q;
+    }
+    return cv2;
+  }
+  $("exppng").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    const cv2 = renderPreview(p, 1200, 1200);
+    cv2.toBlob((blob) => {
+      const a2 = document.createElement("a");
+      a2.href = URL.createObjectURL(blob);
+      a2.download = "tatreez-preview.png";
+      a2.click();
+      setTimeout(() => URL.revokeObjectURL(a2.href), 4000);
+      toast("صُدّرت معاينة PNG — أرسلها لزبونك قبل الخياطة");
+    }, "image/png");
+  });
+
+  function snapPt(pt) {
+    if (!$("snapgrid") || !$("snapgrid").checked) return pt;
+    return [Math.round(pt[0]), Math.round(pt[1])];
+  }
+
+  /* ---------- production worksheet (print / PDF) ---------- */
+  function fillWorksheet(p) {
+    const a = S.analyzePattern(p, parseInt($("machspeed").value, 10) || 600);
+    const b = M.bounds(p);
+    const name = ($("projname") && $("projname").value) || "Tatreez";
+    $("wmeta").textContent = "المشروع: " + name + " · التاريخ: " + new Date().toLocaleString("ar-DZ") +
+      " · الطوق: " + state.hoop.name + " مم";
+    $("wimg").src = renderPreview(p, 800, 800).toDataURL("image/png");
+    const mm2 = Math.floor(a.seconds / 60), ss = a.seconds % 60;
+    const rows = [
+      ["الغرز", a.stitches], ["الألوان", p.threads.length],
+      ["المقاس", (b[2] - b[0]).toFixed(1) + "×" + (b[3] - b[1]).toFixed(1) + " مم"],
+      ["قفزات / قصّات", a.jumps + " / " + a.trims],
+      ["تبديلات لون / توقفات", a.changes + " / " + a.stops],
+      ["الزمن التقديري عند " + $("machspeed").value + " غ/د", mm2 + " د " + ss + " ث"],
+    ];
+    $("wstats").innerHTML = rows.map((r) => "<tr><th>" + r[0] + "</th><td>" + r[1] + "</td></tr>").join("");
+    // stitch count per thread (in sew order)
+    const counts = [];
+    let ti = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.COLOR_CHANGE) ti = Math.min(ti + 1, p.threads.length - 1);
+      else if (s.cmd === C.STITCH) counts[ti] = (counts[ti] || 0) + 1;
+      else if (s.cmd === C.END) break;
+    }
+    $("wcolors").innerHTML = p.threads.map((t, i) => {
+      const hex = t.hex || ("#" + [t.r, t.g, t.b].map((v) => ("0" + (v | 0).toString(16)).slice(-2)).join(""));
+      return "<tr><td>" + (i + 1) + "</td><td><span class='wsw' style='background:" + hex + "'></span><span dir='ltr'>" + hex + "</span></td><td>" +
+        (counts[i] || 0) + " غرزة</td></tr>";
+    }).join("");
+  }
+  $("worksheetbtn").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    fillWorksheet(p);
+    toast("تُفتح نافذة الطباعة — اختر الطابعة أو «حفظ PDF»", 4000);
+    setTimeout(() => window.print(), 300);
+  });
+
   /* ---------- design file import ---------- */
   $("desfile").addEventListener("change", (e) => {
     const f = e.target.files[0];
@@ -3281,18 +4525,19 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         else if (ext === "vp3") p = EMB.vp3.read(bytes);
         else if (ext === "xxx") p = EMB.xxx.read(bytes);
         else throw new Error("صيغة غير معروفة");
+        const removed = S.removeShortStitches(p, 0.4);
         snapshot();
         state.objects.push({ kind: "stitchfile", pattern: p, color: "#8a9bb0" });
         refresh();
-        toast("فُتح الملف: " + M.countStitches(p) + " غرزة، " + p.threads.length + " لون");
+        toast("فُتح الملف: " + M.countStitches(p) + " غرزة، " + p.threads.length + " لون" + (removed ? " — حُذفت " + removed + " غرزة قصيرة خطرة" : ""));
       } catch (err) { toast("تعذر فتح الملف: " + err.message); }
     };
     rd.readAsArrayBuffer(f);
   });
 
   /* ---------- export with verify-by-reread ---------- */
-  function exportFmt(fmt) {
-    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+  function exportFmt(fmt, quiet) {
+    if (!state.objects.length) { toast("المشروع فارغ"); return ""; }
     const p = buildPattern();
     let bytes, reader, ext;
     if (fmt === "dst") { bytes = EMB.dst.write(p); reader = EMB.dst.read; ext = "dst"; }
@@ -3311,10 +4556,13 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    $("verify").textContent = ok
+    const line = ok
       ? "✔ " + ext.toUpperCase() + ": كُتب وأُعيدت قراءته — " + M.countStitches(back) + " غرزة مطابقة، " + back.threads.length + " لون. (لم يُجرَّب على آلة حقيقية بعد)"
       : "⚠ " + ext.toUpperCase() + ": عدد الغرز بعد إعادة القراءة " + M.countStitches(back) + " ≠ " + M.countStitches(p);
+    if (quiet) return line;
+    $("verify").textContent = line;
     toast(ok ? "✔ صُدّر " + name + " وتحققنا منه بإعادة القراءة" : "⚠ صُدّر الملف لكن التحقق اختلف");
+    return line;
   }
   ["dst", "pes", "pes6", "jef", "exp", "vp3", "xxx"].forEach((f) => $("exp-" + f).addEventListener("click", () => exportFmt(f)));
 
@@ -3361,6 +4609,26 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     });
   }
   $("chartsel").addEventListener("change", renderChart);
+  $("snapcolors").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const list = EMB.palette[$("chartsel").value] || [];
+    if (!list.length) return;
+    snapshot();
+    const seen = {};
+    let changed = 0;
+    for (const o of state.objects) {
+      if (!o.color) continue;
+      if (!(o.color in seen)) {
+        const [r, g2, b2] = hexToRgb(o.color);
+        const t = list[EMB.palette.nearest(list, r, g2, b2)];
+        seen[o.color] = "#" + [t[0], t[1], t[2]].map((x) => x.toString(16).padStart(2, "0")).join("");
+      }
+      const nx = seen[o.color];
+      if (nx.toLowerCase() !== o.color.toLowerCase()) { o.color = nx; o._cache = null; changed++; }
+    }
+    refresh();
+    toast(changed ? "طُابقت " + changed + " عناصر مع أقرب لون في اللوحة (" + Object.keys(seen).length + " لونًا فريدًا)" : "كل الألوان مطابقة للوحة أصلًا");
+  });
   renderChart();
 
   /* ---------- zoom fit + cursor readout + help ---------- */
@@ -3488,6 +4756,85 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   const demoMode = /[?&]demo=1/.test(location.search);
   if (demoMode) demo();
   else restoreAutosave();
+  if (/[?&]sim=1/.test(location.search)) { $("showstitches").checked = true; } // screenshot staging
+  if (/[?&]shapes=1/.test(location.search)) { $("showstitches").checked = false; } // screenshot staging
+  if (/[?&]sequin=1/.test(location.search)) { // screenshot staging: sequin run
+    const wave = [];
+    for (let k = 0; k <= 24; k++) { const x = -40 + k * 3.4; wave.push([x, Math.sin(k / 3.5) * 12]); }
+    state.objects.push({ kind: "sequin", pts: wave, color: "#e7b91c", sequinSize: 5, seqSpacing: 6, seqFix: "cross" });
+    const wave2 = wave.map((q) => [q[0], q[1] - 25]);
+    state.objects.push({ kind: "sequin", pts: wave2, color: "#4a8fe7", sequinSize: 3, seqSpacing: 4, seqFix: "star" });
+    fit();
+  }
+  if (/[?&]chartdemo=1/.test(location.search)) { // screenshot staging: chart color snapping
+    const mk = (pts, color) => { const o = { kind: "run", pts, color }; state.objects.push(o); };
+    mk([[-30, 10], [-15, -10], [0, 10]], "#ff0000");
+    mk([[10, 10], [20, -12], [30, 8]], "#0000ee");
+    mk([[-30, -30], [0, -40], [30, -30]], "#00ff00");
+    $("chartsel").value = "PEC"; renderChart();
+    $("snapcolors").click();
+    fit();
+  }
+  if (/[?&]spiral=1/.test(location.search)) { // screenshot staging: spiral fill
+    const ring = EMB.stamps.ring("flower", 55);
+    state.objects.push({ kind: "fill", ring, color: "#c0392b", fillStyle: "spiral", density: 1.0 });
+    refresh();
+  }
+  if (/[?&]radial=1/.test(location.search)) { // screenshot staging: radial fill
+    const ring = EMB.stamps.ring("flower", 55);
+    state.objects.push({ kind: "fill", ring, color: "#d4a017", fillStyle: "radial", density: 0.7 });
+    refresh();
+  }
+  if (/[?&]gradient=1/.test(location.search)) { // screenshot staging: gradient fill
+    const ring = EMB.stamps.ring("drop", 45);
+    state.objects.push({ kind: "fill", ring, color: "#b03a5b", fillStyle: "gradient", fillAngle: 0, fillAngleEnd: 170, density: 0.7 });
+    refresh();
+  }
+  if (/[?&]echo=1/.test(location.search)) { // screenshot staging: echo outlines
+    const ring = EMB.stamps.ring("heart", 30);
+    state.objects.push({ kind: "fill", ring, color: "#c0392b" });
+    state.selected = 0;
+    $("echocount").value = 4; $("echospace").value = 2.5;
+    $("echobtn").click();
+  }
+  if (/[?&]stamps=1/.test(location.search)) { // screenshot staging: stamp library
+    const names = Object.keys(EMB.stamps.SHAPES);
+    names.forEach((nm, i2) => {
+      const ring = EMB.stamps.ring(nm, 26);
+      const cx = -40 + (i2 % 3) * 40, cy = 18 - Math.floor(i2 / 3) * 40;
+      const moved = ring.map((pt) => [pt[0] + cx, pt[1] + cy]);
+      const kind = ["fill", "contour", "autosatin", "fill", "contour", "outline"][i2];
+      const o = { kind: kind === "contour" ? "fill" : kind, ring: moved, color: ["#c0392b", "#8e44ad", "#2fa36b", "#e7b91c", "#4a8fe7", "#e67e22"][i2] };
+      if (kind === "contour") o.fillStyle = "contour";
+      if (kind === "autosatin") o.density = 0.35;
+      state.objects.push(o);
+    });
+    refresh();
+  }
+  if (/[?&]contour=1/.test(location.search)) { // screenshot staging: contour fill
+    const star = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (Math.PI * 2 * i) / 20 - Math.PI / 2, r = i % 2 ? 16 : 38;
+      star.push([r * Math.cos(a), r * Math.sin(a)]);
+    }
+    state.objects.push({ kind: "fill", ring: star, color: "#8e44ad", fillStyle: "contour", density: 1.1 });
+    refresh();
+  }
+  if (/[?&]motifrun=1/.test(location.search)) { // screenshot staging: motif runs
+    const styles = ["wave", "scallop", "diamond", "rope"];
+    styles.forEach((mf, i2) => {
+      const y = 20 - i2 * 14;
+      state.objects.push({ kind: "run", pts: [[-45, y], [-15, y + 6], [15, y - 6], [45, y]], color: ["#c0392b", "#2fa36b", "#4a8fe7", "#e7b91c"][i2], motif: mf, stitchLength: 3 });
+    });
+    refresh();
+  }
+  if (/[?&]lsatin=1/.test(location.search)) { // screenshot staging: satin lettering
+    const res = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 30, { type: "satin", density: 0.35, bold: true });
+    for (const o of res.objects) { o.color = "#1a5276"; state.objects.push(o); }
+    refresh();
+  }
+  if (/[?&]panel=1/.test(location.search)) { $("side").classList.add("open"); $("health").scrollIntoView({ block: "center" }); } // mobile screenshot staging
+  if (/[?&]ws=1/.test(location.search)) { const p = buildPattern(); if (p) fillWorksheet(p); } // worksheet staging
   resize();
   draw();
 
@@ -3565,6 +4912,298 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const raw = localStorage.getItem("tatreez-autosave");
       if (!raw || !JSON.parse(raw).objects.length) throw new Error("autosave empty");
       localStorage.removeItem("tatreez-autosave");
+    });
+    t("transforms", () => {
+      state.selected = 0;
+      const o = state.objects[0];
+      const before = objBounds(o).slice();
+      $("scalepct").value = "120";
+      $("xscale").click();
+      const after = objBounds(state.objects[0]);
+      const rw = (after[2] - after[0]) / (before[2] - before[0]);
+      if (Math.abs(rw - 1.2) > 0.02) throw new Error("scale ratio " + rw);
+      $("xrot").value; $("rotdeg").value = "180";
+      $("xrot").click();
+      $("xmirrorh").click();
+      $("xcenter").click();
+      const c = objBounds(state.objects[0]);
+      if (Math.abs((c[0] + c[2]) / 2) > 0.5 || Math.abs((c[1] + c[3]) / 2) > 0.5) throw new Error("not centered");
+      undo(); undo(); undo(); undo();
+      const back = objBounds(state.objects[0]);
+      if (Math.abs((back[2] - back[0]) - (before[2] - before[0])) > 0.5) throw new Error("undo did not restore");
+      $("basting").click();
+      if (state.objects[state.objects.length - 1].kind !== "run") throw new Error("basting not added");
+      undo();
+    });
+    t("optimize-png-snap", () => {
+      const objs = [{ color: "#ff0000" }, { color: "#00ff00" }, { color: "#ff0000" }, { color: "#00ff00" }];
+      if (EMB.optimize.colorChanges(objs) !== 3) throw new Error("count");
+      const g = EMB.optimize.groupByColor(objs);
+      if (EMB.optimize.colorChanges(g) !== 1) throw new Error("group");
+      const p = buildPattern();
+      const cv2 = renderPreview(p, 300, 300);
+      if (cv2.toDataURL("image/png").length < 3000) throw new Error("preview empty");
+      $("snapgrid").checked = true;
+      const sp = snapPt([3.4, -2.6]);
+      if (sp[0] !== 3 || sp[1] !== -3) throw new Error("snap");
+      $("snapgrid").checked = false;
+      fillWorksheet(p);
+      if (!$("wstats").innerHTML.includes("الغرز")) throw new Error("worksheet stats");
+      if (!$("wimg").src.startsWith("data:image/png")) throw new Error("worksheet image");
+      if (($("wcolors").innerHTML.match(/<tr>/g) || []).length !== p.threads.length) throw new Error("worksheet colors");
+    });
+    t("photostitch", () => {
+      const w2 = 20, h2 = 20;
+      const d = new Uint8ClampedArray(w2 * h2 * 4);
+      const set = (x, y, r2, g2, b2) => { const i2 = (y * w2 + x) * 4; d[i2] = r2; d[i2 + 1] = g2; d[i2 + 2] = b2; d[i2 + 3] = 255; };
+      for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) set(x, y, 128, 128, 128);
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) set(x, y, 255, 255, 255);
+      for (let x = 12; x < 15; x++) set(x, 15, 0, 0, 0);
+      const norm = EMB.autodigitize.analyze(d, w2, h2, 10, 3, false);
+      const pho = EMB.autodigitize.analyze(d, w2, h2, 10, 3, false, { photo: true });
+      if (!(pho.length > norm.length)) throw new Error("photo keeps no extra detail");
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      if (lum(pho[0].color) < lum(pho[pho.length - 1].color)) throw new Error("not light-first");
+    });
+    t("blend-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-10, -10], [10, -10], [10, 10], [-10, 10]];
+      const blendObj = { kind: "fill", ring, color: "#ff0000", blend: true, blendColor: "#0000ff", density: 0.8, underlay: false };
+      state.objects.push(blendObj);
+      const p = buildPattern();
+      const t2 = p.threads.length;
+      const nB = objStitches(blendObj).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      const plainObj = { kind: "fill", ring, color: "#ff0000", density: 0.8, underlay: false };
+      state.objects.push(plainObj);
+      const p2 = buildPattern();
+      const nP = objStitches(plainObj).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      state.dirty = true; buildPattern();
+      if (t2 !== p2.threads.length + 1) throw new Error("blend must add exactly one thread");
+      // two interleaved passes at 2x density should cover like one pass at 1x
+      const ratio = nB / nP;
+      if (ratio < 0.8 || ratio > 1.4) throw new Error("blend coverage ratio " + ratio.toFixed(2));
+      // and the blend object must contain an internal color change
+      if (!objStitches(blendObj).some((s) => s.cmd === C.COLOR_CHANGE)) throw new Error("no internal color change");
+      if (state.objects.length !== before) throw new Error("object leak");
+    });
+    t("lettering-satin", () => {
+      const before = state.objects.length;
+      const res = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "satin", density: 0.35 });
+      if (!res.objects.length) throw new Error("satin lettering produced no objects");
+      if (res.objects.some((o) => o.kind !== "autosatin")) throw new Error("wrong object kind");
+      for (const o of res.objects) { o.color = "#333333"; state.objects.push(o); }
+      const p = buildPattern();
+      const n = p.stitches.filter((s) => s.cmd === C.STITCH).length;
+      if (n < 100) throw new Error("too few satin stitches: " + n);
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("run-styles", () => {
+      const before = state.objects.length;
+      const pts = [[-30, 0], [0, 8], [30, 0]];
+      const counts = {};
+      for (const style of ["single", "back", "triple"]) {
+        const o = { kind: "run", pts, color: "#111", runStyle: style, stitchLength: 3 };
+        state.objects.push(o);
+        counts[style] = objStitches(o).filter((s) => s.cmd === C.STITCH).length;
+        state.objects.pop();
+      }
+      if (!(counts.triple > counts.back && counts.back > counts.single)) throw new Error("style ordering " + JSON.stringify(counts));
+      if (counts.triple < counts.single * 2.4) throw new Error("triple too light");
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("motif-run", () => {
+      const before = state.objects.length;
+      const pts = [[-30, 0], [0, 8], [30, 0]];
+      const plain = { kind: "run", pts, color: "#111", stitchLength: 3 };
+      const wave = { kind: "run", pts, color: "#111", stitchLength: 3, motif: "wave" };
+      state.objects.push(plain);
+      const nP = objStitches(plain).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      state.objects.push(wave);
+      const nW = objStitches(wave).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      if (nW < nP * 2) throw new Error("motif run too light " + nW + " vs " + nP);
+      const last = objStitches(wave).filter((s) => s.cmd === C.STITCH).pop();
+      if (last.x !== 30) throw new Error("motif run must end at path end");
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("contour-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-12, -12], [12, -12], [12, 12], [-12, 12]];
+      const o = { kind: "fill", ring, color: "#7d3c98", fillStyle: "contour", density: 1.0, underlay: false };
+      state.objects.push(o);
+      const pts = objStitches(o).filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 60) throw new Error("contour too light: " + pts.length);
+      if (pts.length > 8000) throw new Error("contour did not terminate");
+      for (const q of pts) {
+        if (q.x < -13.2 || q.x > 13.2 || q.y < -13.2 || q.y > 13.2) throw new Error("contour escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("stamps", () => {
+      const before = state.objects.length;
+      for (const name of Object.keys(EMB.stamps.SHAPES)) {
+        const ring = EMB.stamps.ring(name, 25);
+        if (ring.length < 6) throw new Error(name + " ring too small");
+        state.objects.push({ kind: "fill", ring, color: "#21618c" });
+      }
+      const p = buildPattern();
+      if (p.stitches.filter((s) => s.cmd === C.STITCH).length < 500) throw new Error("stamps too light");
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("echo", () => {
+      const before = state.objects.length;
+      const ring = [];
+      for (let i = 0; i < 24; i++) { const a = (Math.PI * 2 * i) / 24; ring.push([8 * Math.cos(a), 8 * Math.sin(a)]); }
+      state.objects.push({ kind: "fill", ring, color: "#16a085" });
+      state.selected = state.objects.length - 1;
+      $("echocount").value = 3; $("echospace").value = 2;
+      $("echobtn").click();
+      if (state.objects.length !== before + 4) throw new Error("echo added " + (state.objects.length - before - 1));
+      const echos = state.objects.slice(before + 1);
+      if (!echos.every((o) => o.kind === "outline")) throw new Error("echo kind");
+      const areas = echos.map((o) => Math.abs(EMB.geom.polygonArea(o.ring)));
+      for (let i = 1; i < areas.length; i++) if (!(areas[i] > areas[i - 1])) throw new Error("echo rings must grow");
+      const p = buildPattern();
+      if (!p.stitches.some((s) => s.cmd === C.STITCH)) throw new Error("no stitches");
+      state.objects.length = before;
+      state.selected = -1;
+      state.dirty = true; buildPattern();
+    });
+    t("gradient-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-14, -14], [14, -14], [14, 14], [-14, 14]];
+      const o = { kind: "fill", ring, color: "#b03a5b", fillStyle: "gradient", fillAngle: 0, fillAngleEnd: 120, density: 0.8, underlay: false };
+      state.objects.push(o);
+      const pts = objStitches(o).filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 150) throw new Error("gradient too light: " + pts.length);
+      if (pts.length > 15000) throw new Error("gradient did not terminate");
+      for (const q of pts) {
+        if (q.x < -15.2 || q.x > 15.2 || q.y < -15.2 || q.y > 15.2) throw new Error("gradient escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("radial-fill", () => {
+      const before = state.objects.length;
+      const ring = [];
+      for (let i = 0; i < 32; i++) { const a = (Math.PI * 2 * i) / 32; ring.push([14 * Math.cos(a), 14 * Math.sin(a)]); }
+      const o = { kind: "fill", ring, color: "#d4a017", fillStyle: "radial", density: 0.8, underlay: false };
+      state.objects.push(o);
+      const cmds = objStitches(o);
+      const pts = cmds.filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 200) throw new Error("radial too light: " + pts.length);
+      if (cmds.some((s) => s.cmd === C.TRIM)) throw new Error("radial must not trim inside");
+      for (const q of pts) {
+        if (Math.hypot(q.x, q.y) > 14.4) throw new Error("radial escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("spiral-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-14, -14], [14, -14], [14, 14], [-14, 14]];
+      const o = { kind: "fill", ring, color: "#5b8c5a", fillStyle: "spiral", density: 1.0, underlay: false };
+      state.objects.push(o);
+      const cmds = objStitches(o);
+      const pts = cmds.filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 150) throw new Error("spiral too light: " + pts.length);
+      if (cmds.filter((s) => s.cmd === C.TRIM).length > 1) throw new Error("spiral trims inside");
+      for (const q of pts) {
+        if (q.x < -15.2 || q.x > 15.2 || q.y < -15.2 || q.y > 15.2) throw new Error("spiral escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("chart-snap", () => {
+      const before = state.objects.length;
+      state.objects.push({ kind: "run", pts: [[0, 0], [20, 0]], color: "#ff0000" });
+      $("chartsel").value = "PEC";
+      $("snapcolors").click();
+      const o = state.objects[state.objects.length - 1];
+      if (o.color !== "#ed171f") throw new Error("snap gave " + o.color);
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("sequin", () => {
+      const before = state.objects.length;
+      state.objects.push({ kind: "sequin", pts: [[-20, 0], [0, 8], [20, 0]], color: "#e7b91c", sequinSize: 5, seqSpacing: 6, seqFix: "cross" });
+      state.dirty = true; buildPattern();
+      const cmds = state.pattern.stitches;
+      const ejects = cmds.filter((s) => s.cmd === C.SEQ_EJECT).length;
+      const modes = cmds.filter((s) => s.cmd === C.SEQ_MODE).length;
+      if (ejects < 6) throw new Error("too few sequins: " + ejects);
+      if (modes !== ejects * 2) throw new Error("seq mode pairs broken: " + modes + " vs " + ejects);
+      // DST carries the sequin commands: look for a 0x43-flagged record
+      const dst = EMB.dst.write(state.pattern);
+      let hasSeq = false;
+      for (let i = 512; i + 2 < dst.length; i += 3) { if (dst[i] === 0 && dst[i + 1] === 0 && dst[i + 2] === 0x43) { hasSeq = true; break; } }
+      if (!hasSeq) throw new Error("DST lost sequin mode records");
+      // DST round trip keeps the ejects
+      const back = EMB.dst.read(dst);
+      const e2 = back.stitches.filter((s) => s.cmd === C.SEQ_EJECT).length;
+      if (e2 !== ejects) throw new Error("DST round trip ejects " + e2 + " != " + ejects);
+      // contingency formats still export (ejects become jumps)
+      EMB.exp.write(state.pattern); EMB.jef.write(state.pattern); EMB.pec.write(state.pattern); EMB.xxx.write(state.pattern); EMB.vp3.write(state.pattern);
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("ties", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "run", pts: [[0, 0], [30, 0]], color: "#c0392b" });
+      state.objects.push({ kind: "run", pts: [[0, 10], [30, 10]], color: "#2fa36b" });
+      state.dirty = true; buildPattern();
+      const withTies = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      $("ties").checked = false;
+      state.dirty = true; buildPattern();
+      const without = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      if (withTies - without !== 14) throw new Error("tie delta " + (withTies - without));
+      $("ties").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("scale-all", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-10, -10], [10, -10], [10, 10], [-10, 10]], color: "#c0392b", fillAngle: 45 });
+      state.objects.push({ kind: "run", pts: [[-15, 15], [15, 15]], color: "#2fa36b" });
+      state.dirty = true; buildPattern();
+      const n1 = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      $("scaleallpct").value = "120";
+      $("xscaleall").click();
+      const b0 = objBounds(state.objects[0]);
+      const w = b0[2] - b0[0];
+      if (Math.abs(w - 24) > 0.01) throw new Error("width " + w + " != 24");
+      const cx = (b0[0] + b0[2]) / 2;
+      if (Math.abs(cx) > 0.01) throw new Error("center moved: " + cx);
+      const n2 = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      const ratio = n2 / n1;
+      if (ratio < 1.2 || ratio > 1.9) throw new Error("stitches not regenerated at density: ratio " + ratio);
+      // undo restores the original size
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("short-stitch-cleanup", () => {
+      const p2 = M.pattern("t");
+      M.addThread(p2, 0, 0, 0, "Black");
+      M.stitch(p2, 0, 0); M.stitch(p2, 0.1, 0); M.stitch(p2, 3, 0); M.end(p2);
+      const removed = S.removeShortStitches(p2, 0.4);
+      if (removed !== 1) throw new Error("removed " + removed);
+      if (p2.stitches.filter((s) => s.cmd === C.STITCH).length !== 2) throw new Error("kept wrong count");
     });
     const pass = results.filter((r) => r.startsWith("OK")).length;
     document.title = "SELFTEST " + pass + "/" + results.length + " " + results.join(" | ");
