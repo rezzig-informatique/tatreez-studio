@@ -16,6 +16,8 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 ## Features
 
+- **Spiral fills:** nested rings like contour but sewn as one continuous serpentine path with no interior trims — faster on the machine, smoother look.
+- **Radial fills:** rays from the shape center to the rim sewn as one serpentine path with zero interior trims — ideal for circles, flowers and sun motifs.
 - **Gradient fills:** the row angle sweeps from the fill angle to the end angle across the shape — the shimmering light effect of professional embroidery, with underlay and verified coverage.
 - **Echo outlines:** one button adds up to 12 parallel offset outlines around any object at your spacing — bevel joins prevent spikes at concave notches.
 - **Stamp library:** star, heart, crescent, flower, polygon and drop shapes at any size, added as fill, contour fill, auto-satin, outline or cross-stitch objects — each stays a fully editable parametric object.
@@ -46,7 +48,7 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 - **SVG import** (paths sampled to runs).
 - **Real stitch parameters:** density (row spacing), max stitch length, fill angle, pull compensation, underlay (edge walk + light zigzag), automatic splitting of over-long satin stitches, trim insertion on long jumps.
 - **Fabric presets:** cotton, denim, terry, leather, silk — one click sets density, pull compensation, stitch length and underlay, applied to the selected object.
-- **Machine thread charts:** Brother PEC (65 colors) and Janome JEF (79 colors) palettes with original names and numbers — click to adopt a color.
+- **Machine thread charts:** Brother PEC (65 colors) and Janome JEF (79 colors) palettes with original names and numbers — click to adopt a color, or use "Snap all design colors to this chart" to re-map every object color to its nearest chart entry in one click (undoable).
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.
@@ -64,7 +66,7 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 ## Honest status
 
-- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**77 automated tests** covering all 7 formats, stitch generation, auto-satin, holes, motif fills, cross-stitch, appliqué, design-health analysis, blend fills, photo-stitch and lettering masks), **plus an in-app interaction self-test** (`?selftest=1`) that builds a design, exports and re-reads all 7 formats, and exercises undo, vertex editing, presets and autosave inside the real browser. They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
+- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**81 automated tests** covering all 7 formats, stitch generation, auto-satin, holes, motif fills, cross-stitch, appliqué, design-health analysis, blend fills, photo-stitch and lettering masks), **plus an in-app interaction self-test** (`?selftest=1`) that builds a design, exports and re-reads all 7 formats, and exercises undo, vertex editing, presets and autosave inside the real browser. They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
 - Auto-digitizing is assistive: complex images still need human judgment on density and angles.
 - The program covers real digitizing fundamentals (fills, satin, lettering, machine formats) but is not a full Wilcom replacement: no 3D fabric simulation, no sequin/chenille modes, no vector font library (lettering traces rasterized system fonts).
 
@@ -92,7 +94,7 @@ The app is plain HTML/JS/CSS written for Chromium 108, so it runs unchanged on b
 
 ```bash
 npm install        # tooling only; the app itself has zero dependencies
-npm test           # 77 tests: 7 formats, stitch generation, auto-digitizing, auto-satin, blend fills, photo-stitch, lettering, cross-stitch, design health
+npm test           # 81 tests: 7 formats, stitch generation, auto-digitizing, auto-satin, blend fills, photo-stitch, lettering, cross-stitch, design health
 npm run build      # bundles dist/tatreez-studio.html (single file)
 npm run sample     # generates a demo design, exports all 7 formats, verifies by re-reading
 npm start          # run the desktop app locally
@@ -134,7 +136,7 @@ Full Arabic user guide: [docs/USERGUIDE.ar.md](docs/USERGUIDE.ar.md)
 - **SVG import** (paths sampled to runs).
 - **Real stitch parameters:** density (row spacing), max stitch length, fill angle, pull compensation, underlay (edge walk + light zigzag), automatic splitting of over-long satin stitches, trim insertion on long jumps.
 - **Fabric presets:** cotton, denim, terry, leather, silk — one click sets density, pull compensation, stitch length and underlay, applied to the selected object.
-- **Machine thread charts:** Brother PEC (65 colors) and Janome JEF (79 colors) palettes with original names and numbers — click to adopt a color.
+- **Machine thread charts:** Brother PEC (65 colors) and Janome JEF (79 colors) palettes with original names and numbers — click to adopt a color, or use "Snap all design colors to this chart" to re-map every object color to its nearest chart entry in one click (undoable).
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.
@@ -152,7 +154,7 @@ Full Arabic user guide: [docs/USERGUIDE.ar.md](docs/USERGUIDE.ar.md)
 
 ## Honest status
 
-- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**77 automated tests** covering all 7 formats, stitch generation, auto-satin, holes, motif fills, cross-stitch, appliqué, design-health analysis, blend fills, photo-stitch and lettering masks), **plus an in-app interaction self-test** (`?selftest=1`) that builds a design, exports and re-reads all 7 formats, and exercises undo, vertex editing, presets and autosave inside the real browser. They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
+- Files are verified **by re-reading them with the project's own readers** and comparing stitches and positions (**81 automated tests** covering all 7 formats, stitch generation, auto-satin, holes, motif fills, cross-stitch, appliqué, design-health analysis, blend fills, photo-stitch and lettering masks), **plus an in-app interaction self-test** (`?selftest=1`) that builds a design, exports and re-reads all 7 formats, and exercises undo, vertex editing, presets and autosave inside the real browser. They have **not been run on a physical embroidery machine yet** — sew a test swatch before a production run.
 - Auto-digitizing is assistive: complex images still need human judgment on density and angles.
 - The program covers real digitizing fundamentals (fills, satin, lettering, machine formats) but is not a full Wilcom replacement: no 3D fabric simulation, no sequin/chenille modes, no vector font library (lettering traces rasterized system fonts).
 
@@ -180,7 +182,7 @@ The app is plain HTML/JS/CSS written for Chromium 108, so it runs unchanged on b
 
 ```bash
 npm install        # tooling only; the app itself has zero dependencies
-npm test           # 77 tests: 7 formats, stitch generation, auto-digitizing, auto-satin, blend fills, photo-stitch, lettering, cross-stitch, design health
+npm test           # 81 tests: 7 formats, stitch generation, auto-digitizing, auto-satin, blend fills, photo-stitch, lettering, cross-stitch, design health
 npm run build      # bundles dist/tatreez-studio.html (single file)
 npm run sample     # generates a demo design, exports all 7 formats, verifies by re-reading
 npm start          # run the desktop app locally
