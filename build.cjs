@@ -9,6 +9,7 @@ const ORDER = [
   "src/geom.js",
   "src/model.js",
   "src/palette.js",
+  "src/smartcorner.js",
   "src/stitchgen.js",
   "src/autodigitize.js",
   "src/satinauto.js",
