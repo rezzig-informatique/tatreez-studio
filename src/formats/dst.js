@@ -10,8 +10,8 @@
   function encodeRecord(x, y, cmd, C) {
     y = -y; // file space is y-down
     let b0 = 0, b1 = 0, b2 = 0;
-    if (cmd === C.JUMP) b2 += bit(7);
-    if (cmd === C.STITCH || cmd === C.JUMP) {
+    if (cmd === C.JUMP || cmd === C.SEQ_EJECT) b2 += bit(7);
+    if (cmd === C.STITCH || cmd === C.JUMP || cmd === C.SEQ_EJECT) {
       b2 += bit(0) + bit(1);
       if (x > 40) { b2 += bit(2); x -= 81; }
       if (x < -40) { b2 += bit(3); x += 81; }
@@ -39,6 +39,8 @@
       b2 = 0b11000011;
     } else if (cmd === C.END) {
       b2 = 0b11110011;
+    } else if (cmd === C.SEQ_MODE) {
+      b2 = 0b01000011;
     }
     return [b0, b1, b2];
   }
@@ -110,7 +112,7 @@
       }
     }
     if (name) p.name = name;
-    let x = 0, y = 0;
+    let x = 0, y = 0, sequinMode = false;
     const tc = /TC:.*?\r/g;
     const hstr = String.fromCharCode.apply(null, Array.from(header.slice(0, 400)));
     const matches = hstr.match(/TC:#[0-9a-fA-F]{6},[^,\r]*,?/g) || [];
@@ -125,7 +127,8 @@
       x += dx / 10; y += dy / 10;
       if ((b2 & 0b11110011) === 0b11110011) { m.end(p); break; }
       else if ((b2 & 0b11000011) === 0b11000011) m.colorChange(p);
-      else if ((b2 & 0b10000011) === 0b10000011) m.jump(p, x, y);
+      else if ((b2 & 0b01000011) === 0b01000011) { m.seqMode(p); sequinMode = !sequinMode; }
+      else if ((b2 & 0b10000011) === 0b10000011) { if (sequinMode) m.seqEject(p, x, y); else m.jump(p, x, y); }
       else m.stitch(p, x, y);
     }
     return p;

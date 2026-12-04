@@ -42,9 +42,12 @@
           w.u8(0x7e);
           w.u16le(dx & 0xffff); w.u16le((-dy) & 0xffff);
         }
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in XXX */
       } else if (cmd === C.TRIM) {
         w.bytes([0x7f, 0x03]); w.i8(0); w.i8(0);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: eject becomes a jump (XXX has no sequin codes) */
         if (dx > -124 && dx < 124 && dy > -124 && dy < 124) {
           w.bytes([0x7f, 0x01]); w.i8(dx); w.i8(-dy);
         } else {

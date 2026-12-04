@@ -9,8 +9,11 @@
     m.walk(p, 127, (dx, dy, cmd) => {
       if (cmd === C.STITCH) {
         w.u8(dx & 0xff); w.u8(-dy & 0xff);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: EXP has no sequin codes; eject becomes a jump (pyembroidery does the same) */
         w.bytes([0x80, 0x04, dx & 0xff, -dy & 0xff]);
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in EXP */
       } else if (cmd === C.TRIM) {
         w.bytes([0x80, 0x80, 0x07, 0x00]);
       } else if (cmd === C.COLOR_CHANGE || cmd === C.STOP) {

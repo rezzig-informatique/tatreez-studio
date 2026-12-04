@@ -32,7 +32,7 @@
     let pointCount = 1;
     for (const s of p.stitches) {
       if (s.cmd === C.STITCH) pointCount += 1;
-      else if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) pointCount += 2;
+      else if (s.cmd === C.JUMP || s.cmd === C.SEQ_EJECT || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) pointCount += 2;
       else if (s.cmd === C.END) break;
     }
     w.u32le(pointCount);
@@ -54,7 +54,8 @@
 
     m.walk(p, 127, (dx, dy, cmd) => {
       if (cmd === C.STITCH) { w.i8(dx); w.i8(-dy); }
-      else if (cmd === C.JUMP) { w.bytes([0x80, 0x02]); w.i8(dx); w.i8(-dy); }
+      else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) { w.bytes([0x80, 0x02]); w.i8(dx); w.i8(-dy); } /* sequin contingency: eject as jump */
+      else if (cmd === C.SEQ_MODE) { /* no sequin mode in JEF */ }
       else if (cmd === C.COLOR_CHANGE || cmd === C.STOP) { w.bytes([0x80, 0x01]); w.i8(dx); w.i8(-dy); }
       else if (cmd === C.TRIM) { /* JEF trims optional; skip */ }
       else if (cmd === C.END) { /* terminator below */ }

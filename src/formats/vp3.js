@@ -127,7 +127,7 @@
       for (const s of st) {
         if (s.cmd === C.END) { w.bytes([0x80, 0x03]); break; }
         if (s.cmd === C.TRIM) { w.bytes([0x80, 0x03]); continue; }
-        if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) continue;
+        if (s.cmd === C.JUMP || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP || s.cmd === C.SEQ_MODE || s.cmd === C.SEQ_EJECT) continue; /* VP3 has no sequin codes */
         const dx = u(s.x) - u(lastX), dy = u(s.y) - u(lastY);
         lastX = s.x; lastY = s.y;
         if (dx >= -127 && dx <= 127 && dy >= -127 && dy <= 127) {

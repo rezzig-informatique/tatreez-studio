@@ -92,10 +92,13 @@
       if (cmd === C.STITCH) {
         jumping = false;
         writeValue(w, dx, false); writeValue(w, dy, false);
-      } else if (cmd === C.JUMP) {
+      } else if (cmd === C.JUMP || cmd === C.SEQ_EJECT) {
+        /* sequin contingency: PEC has no sequin codes; eject becomes a jump */
         jumping = true;
         const flag = init ? JUMP_CODE : TRIM_CODE;
         writeValue(w, dx, true, flag); writeValue(w, dy, true, flag);
+      } else if (cmd === C.SEQ_MODE) {
+        /* no sequin mode in PEC */
       } else if (cmd === C.COLOR_CHANGE) {
         jumping = false;
         w.bytes([0xfe, 0xb0, colorTwo ? 0x02 : 0x01]);
@@ -241,8 +244,10 @@
         continue;
       }
       const colorCode = pal.nearest(pal.PEC, threads[colorIdx].r, threads[colorIdx].g, threads[colorIdx].b);
-      if (cmd === C.JUMP || cmd === C.TRIM) {
-        while (i < st.length && (st[i].cmd === C.JUMP || st[i].cmd === C.TRIM)) {
+      if (cmd === C.SEQ_MODE) { i++; continue; } /* PEC has no sequin codes */
+      if (cmd === C.JUMP || cmd === C.SEQ_EJECT || cmd === C.TRIM) {
+        /* sequin contingency: eject treated as a jump move */
+        while (i < st.length && (st[i].cmd === C.JUMP || st[i].cmd === C.SEQ_EJECT || st[i].cmd === C.TRIM)) {
           curX = u(st[i].x); curY = u(st[i].y);
           i++;
         }
