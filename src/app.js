@@ -1328,6 +1328,26 @@
     });
   }
   $("chartsel").addEventListener("change", renderChart);
+  $("snapcolors").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const list = EMB.palette[$("chartsel").value] || [];
+    if (!list.length) return;
+    snapshot();
+    const seen = {};
+    let changed = 0;
+    for (const o of state.objects) {
+      if (!o.color) continue;
+      if (!(o.color in seen)) {
+        const [r, g2, b2] = hexToRgb(o.color);
+        const t = list[EMB.palette.nearest(list, r, g2, b2)];
+        seen[o.color] = "#" + [t[0], t[1], t[2]].map((x) => x.toString(16).padStart(2, "0")).join("");
+      }
+      const nx = seen[o.color];
+      if (nx.toLowerCase() !== o.color.toLowerCase()) { o.color = nx; o._cache = null; changed++; }
+    }
+    refresh();
+    toast(changed ? "طُابقت " + changed + " عناصر مع أقرب لون في اللوحة (" + Object.keys(seen).length + " لونًا فريدًا)" : "كل الألوان مطابقة للوحة أصلًا");
+  });
   renderChart();
 
   /* ---------- zoom fit + cursor readout + help ---------- */
@@ -1457,6 +1477,15 @@
   else restoreAutosave();
   if (/[?&]sim=1/.test(location.search)) { $("showstitches").checked = true; } // screenshot staging
   if (/[?&]shapes=1/.test(location.search)) { $("showstitches").checked = false; } // screenshot staging
+  if (/[?&]chartdemo=1/.test(location.search)) { // screenshot staging: chart color snapping
+    const mk = (pts, color) => { const o = { kind: "run", pts, color }; state.objects.push(o); };
+    mk([[-30, 10], [-15, -10], [0, 10]], "#ff0000");
+    mk([[10, 10], [20, -12], [30, 8]], "#0000ee");
+    mk([[-30, -30], [0, -40], [30, -30]], "#00ff00");
+    $("chartsel").value = "PEC"; renderChart();
+    $("snapcolors").click();
+    fit();
+  }
   if (/[?&]spiral=1/.test(location.search)) { // screenshot staging: spiral fill
     const ring = EMB.stamps.ring("flower", 55);
     state.objects.push({ kind: "fill", ring, color: "#c0392b", fillStyle: "spiral", density: 1.0 });
@@ -1806,6 +1835,16 @@
       }
       state.objects.pop();
       if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("chart-snap", () => {
+      const before = state.objects.length;
+      state.objects.push({ kind: "run", pts: [[0, 0], [20, 0]], color: "#ff0000" });
+      $("chartsel").value = "PEC";
+      $("snapcolors").click();
+      const o = state.objects[state.objects.length - 1];
+      if (o.color !== "#ed171f") throw new Error("snap gave " + o.color);
+      state.objects.length = before;
       state.dirty = true; buildPattern();
     });
     const pass = results.filter((r) => r.startsWith("OK")).length;
