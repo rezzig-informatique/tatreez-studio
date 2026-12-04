@@ -1,6 +1,6 @@
 {
   "name": "tatreez-studio",
-  "version": "1.9.0",
+  "version": "2.3.0",
   "description": "Tatreez Studio - Arabic embroidery and sewing design software (offline, own code)",
   "author": "Fateh Rezzig",
   "license": "MIT",
@@ -31,6 +31,9 @@
       "target": [
         "portable"
       ]
+    },
+    "portable": {
+      "artifactName": "tatreez-studio-${version}-${env.TARGET_SUFFIX}-x64.${ext}"
     }
   }
 }

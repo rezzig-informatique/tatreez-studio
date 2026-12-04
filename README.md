@@ -6,14 +6,6 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
 
-
-## Screenshots / لقطات
-
-| | |
-|---|---|
-| ![Editor: design, Arabic tools and stitch simulation / المحرر](docs/screenshots/editor.png) | ![Ready shapes and fills / أشكال جاهزة وتعبئة](docs/screenshots/demo.png) |
-| ![Mobile layout / واجهة الهاتف](docs/screenshots/mobile.png) | |
-
 ## Features
 
 - **Spiral fills:** nested rings like contour but sewn as one continuous serpentine path with no interior trims — faster on the machine, smoother look.
@@ -49,6 +41,10 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 - **Real stitch parameters:** density (row spacing), max stitch length, fill angle, pull compensation, underlay (edge walk + light zigzag), automatic splitting of over-long satin stitches, trim insertion on long jumps.
 - **Fabric presets:** cotton, denim, terry, leather, silk — one click sets density, pull compensation, stitch length and underlay, applied to the selected object.
 - **Machine thread charts:** Brother PEC (65 colors) and Janome JEF (79 colors) palettes with original names and numbers — click to adopt a color, or use "Snap all design colors to this chart" to re-map every object color to its nearest chart entry in one click (undoable).
+- **Sequin mode:** a sequin tool that drops sequins along a drawn path — pick the diameter (2–9 mm) and spacing, with thread tacking (cross or star) over each sequin, disc rendering on canvas and a sequin counter in the design-health panel. Real sequin eject commands are written to Tajima DST only (for sequin-head machines); every other format (EXP/JEF/PEC/PES/XXX/VP3) converts ejects to jumps while the thread tacking remains, matching pyembroidery's contingency. Actual sequin dropping requires a sequin-capable machine.
+- **Automatic tie-in/tie-off:** three short lock stitches (0.6 mm) at every sew-segment boundary where the thread is cut — after a trim, color change or stop, and before the next one — like Wilcom's auto tie setting. Segments joined by a plain jump (thread never cut, e.g. sequin tacking) are left knot-free. Toggle in the settings panel.
+- **Whole-design scaling with stitch recalculation:** one button scales every object around the design center and stitches regenerate at the same density automatically — the ESA-file advantage in Wilcom (scaling without quality loss), because designs are stored as parametric objects, not frozen stitches. Raw/imported stitch objects scale geometrically only, with a clear warning.
+- **Short-stitch cleanup on import:** every opened stitch file (DST/EXP/JEF/PEC/PES/VP3/XXX) passes through a filter that drops stitches under 0.4 mm — the top cause of needle and thread breaks in downloaded designs. The open toast reports how many were removed; lock stitches (0.6 mm) and tacking are unaffected.
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.

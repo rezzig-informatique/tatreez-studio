@@ -138,6 +138,7 @@
       <button data-tool="fill">تعبئة (مضلع)</button>
       <button data-tool="cross">تطريز صليبي</button>
       <button data-tool="applique">أبليكيه</button>
+      <button data-tool="sequin">ترتر</button>
       <button data-tool="pan">تحريك العرض</button>
       <button data-tool="zoom">تكبير</button>
     </div>
@@ -259,7 +260,28 @@
       <div><label>خلية الصليبي (مم)</label><input type="number" id="cellsize" value="2.2" min="0.8" max="8" step="0.1"></div>
       <div><label>إطار الأبليكيه (مم)</label><input type="number" id="appwidth" value="2.5" min="1" max="6" step="0.5"></div>
     </div>
+    <div class="row">
+      <div><label>قطر الترتر (مم)</label>
+        <select id="seqsize">
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5" selected>5</option>
+          <option value="7">7</option>
+          <option value="9">9</option>
+        </select>
+      </div>
+      <div><label>المسافة بين الترترات (مم)</label><input type="number" id="seqspacing" value="6" min="2" max="30" step="0.5"></div>
+    </div>
+    <label>تثبيت الترتر بالخيط</label>
+    <select id="seqfix">
+      <option value="cross" selected>عبرة بسيطة (+)</option>
+      <option value="star">نجمة (٣ خطوط)</option>
+      <option value="none">بدون تثبيت</option>
+    </select>
+    <div class="note">أوامر إسقاط الترتر تُكتب في ملف DST فقط (آلات مزوّدة برأس ترتر). بقية الصيغ تحوّلها قفزات ويبقى التثبيت بالخيط — نفس سلوك البرامج المرجعية.</div>
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
+    <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
       <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
       <label>لون المزج الثاني</label>
       <input type="color" id="blendcolor" value="#ffffff">
@@ -293,6 +315,12 @@
       <button id="xmirrorv">عكس عمودي ↕</button>
     </div>
     <button id="xcenter" class="wide">توسيط العنصر في الطوق</button>
+    <h2>تحجيم التصميم كاملًا</h2>
+    <div class="row">
+      <div><label>النسبة %</label><input type="number" id="scaleallpct" value="120" min="20" max="400"></div>
+      <div><label>&nbsp;</label><button id="xscaleall">حجّم الكل</button></div>
+    </div>
+    <div class="note">يحجّم كل العناصر حول مركز التصميم ويُعيد توليد الغرز تلقائيًا بنفس الكثافة — كملفات ESA في البرامج الاحترافية، بلا تدمير للجودة.</div>
     <div class="row" style="margin-top:6px">
       <div><label>أطياف (عدد)</label><input type="number" id="echocount" value="3" min="1" max="12"></div>
       <div><label>المسافة (مم)</label><input type="number" id="echospace" value="2" min="0.5" max="20" step="0.5"></div>
@@ -336,7 +364,7 @@
 <div id="help" class="hidden">
   <div id="helpbox">
     <h2 style="margin-top:0">دليل سريع — استوديو التطريز</h2>
-    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A). ارسم بالنقر أو اللمس وأنهِ بنقرة مزدوجة أو زر «إنهاء الرسم». Escape يلغي الرسم.</p>
+    <p><b>الأدوات:</b> تحديد (V)، تحرير النقاط (E)، غرزة مستقيمة (R)، عمود ساتان (S)، تعبئة (F)، تطريز صليبي (X)، أبليكيه (A)، ترتر (T). ارسم بالنقر أو اللمس وأنهِ بنقرة مزدوجة أو زر «إنهاء الرسم». Escape يلغي الرسم.</p>
     <p><b>اللمس (هاتف/لوحي):</b> إصبع واحد يرسم ويحرك النقاط. إصبعان: قرص للتكبير وسحب لتحريك العرض. زر ☰ في الأعلى يفتح لوحة الإعدادات على الشاشات الصغيرة.</p>
     <p><b>تحرير النقاط:</b> حدّد عنصرًا، اسحب أي نقطة صفراء. نقرة مزدوجة على ضلع تضيف نقطة جديدة فيها. زر «حذف نقطة» (أو Delete) يحذف أقرب نقطة لآخر نقرة.</p>
     <p><b>تراجع/إعادة:</b> Ctrl+Z و Ctrl+Y (حتى ٥٠ خطوة). كل تغيير يُحفظ تلقائيًا في المتصفح ويُستعاد عند الفتح — احفظ نسخة JSON للأرشيف.</p>
