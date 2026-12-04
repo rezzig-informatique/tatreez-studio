@@ -189,6 +189,10 @@
       <div><label>تباعد الحروف (مم)</label><input type="number" id="lspacing" value="0" min="-2" max="10" step="0.5"></div>
       <div><label>&nbsp;</label><div class="chk" style="margin:0"><input type="checkbox" id="lbold"><span>عريض</span></div></div>
     </div>
+    <div class="row">
+      <div><label>خط الأساس</label><select id="lbaseline"><option value="none">مستقيم</option><option value="arcup">قوس للأعلى</option><option value="arcdown">قوس للأسفل</option><option value="wave">موجة</option></select></div>
+      <div><label>مقدار الانحناء (مم)</label><input type="number" id="lbaseamp" value="8" min="1" max="40" step="0.5"></div>
+    </div>
     <button id="ladd" class="wide primary">أضف النص</button>
 
     <h2>فتح ملف تطريز</h2>
@@ -284,6 +288,7 @@
     <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
     <div class="chk"><input type="checkbox" id="smartcorners" checked><span>زوايا ذكية للساتان — تمييل الزوايا الحادة (Smart Corners)</span></div>
     <div class="chk"><input type="checkbox" id="shortstitch" checked><span>تباعد الغرز في الأجزاء الضيقة من التعبئة (Short Stitching)</span></div>
+    <div class="chk"><input type="checkbox" id="rmoverlap" checked><span>إزالة الغرز المتراكبة تحت الطبقات العليا (تخفيف السماكة)</span></div>
     <label>القفزات الطويلة تُقصّ بعد (مم)</label>
     <input type="number" id="trimat" value="5.0" min="2" max="50" step="0.5">
     <label>إزاحة صفوف التعبئة (Offset Fraction)</label>
@@ -1566,7 +1571,53 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     return removed;
   }
 
-  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, emitSequin, applyTies, removeShortStitches, analyzePattern };
+  /* Remove lower-layer stitches hidden under later (top) closed-ring objects,
+   * Wilcom "remove overlap" style. ranges: [{start,end,ring}] stitch-index
+   * spans per object. Dropped runs are converted to jumps (trim past trimAt)
+   * so no long stitch ever spans a removed region. Returns removed count. */
+  function removeOverlaps(p, ranges, o) {
+    o = o || {};
+    const inset = o.overlapInset != null ? o.overlapInset : 0.8;
+    const trimAt = o.trimAt || 5.0;
+    const g = G();
+    const ST = 0; // model.CMD.STITCH
+    const tops = ranges.map((r) => (r.ring && r.ring.length >= 3 ? g.offsetRing(r.ring, -inset) : null));
+    const boxes = tops.map((t) => (t ? g.ringBounds(t) : null));
+    const remove = new Uint8Array(p.stitches.length);
+    let removed = 0;
+    for (let i = 0; i < ranges.length; i++) {
+      for (let j = i + 1; j < ranges.length; j++) {
+        if (!tops[j]) continue;
+        const bb = boxes[j];
+        for (let k = ranges[i].start; k < ranges[i].end && k < p.stitches.length; k++) {
+          const st = p.stitches[k];
+          if (st.cmd !== ST || remove[k]) continue;
+          if (st.x < bb[0] || st.x > bb[2] || st.y < bb[1] || st.y > bb[3]) continue;
+          if (g.pointInRing([st.x, st.y], tops[j])) { remove[k] = 1; removed++; }
+        }
+      }
+    }
+    if (!removed) return 0;
+    const out = [];
+    let lastKept = null, gap = false;
+    for (let k = 0; k < p.stitches.length; k++) {
+      const st = p.stitches[k];
+      if (st.cmd === ST && remove[k]) { gap = true; continue; }
+      if (st.cmd === ST && gap && lastKept) {
+        const d = Math.hypot(st.x - lastKept[0], st.y - lastKept[1]);
+        if (d > 1e-9) {
+          if (d >= trimAt) out.push({ cmd: 2 }); // TRIM
+          out.push({ cmd: 1, x: st.x, y: st.y }); // JUMP to the next kept stitch
+        }
+      }
+      if (st.cmd === ST) { lastKept = [st.x, st.y]; gap = false; }
+      out.push(st);
+    }
+    p.stitches = out;
+    return removed;
+  }
+
+  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, emitSequin, applyTies, removeShortStitches, analyzePattern, removeOverlaps };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.stitchgen;
 })(typeof self !== "undefined" ? self : globalThis);
 
@@ -2209,7 +2260,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   function toObjects(text, font, sizeMm, o) {
     o = o || {};
     const A = EMB.autodigitize;
-    const rm = renderMask(text, font, sizeMm, o.bold, o.pxPerMm || 8, o.spacingMm || 0);
+    let rm = renderMask(text, font, sizeMm, o.bold, o.pxPerMm || 8, o.spacingMm || 0);
+    if (o.baseline && o.baseline !== "none") rm = warpMask(rm, o.baseline, o.baselineAmp != null ? o.baselineAmp : sizeMm * 0.35);
     const objects = [];
     if (o.type === "run") {
       for (const ringMm of componentRings(rm)) objects.push({ kind: "outline", ring: ringMm });
@@ -2223,7 +2275,29 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     return { objects, widthMm: rm.w / rm.pxPerMm, heightMm: rm.h / rm.pxPerMm };
   }
 
-  EMB.lettering = { FONTS, renderMask, components, componentRings, toObjects };
+  /* Pure: warp a rendered mask along a baseline shape (Wilcom baseline
+   * transforms). shape: "arcup" | "arcdown" | "wave". ampMm in mm.
+   * Returns a new {mask,w,h,pxPerMm}; the mask grows vertically by 2*amp. */
+  function warpMask(rm, shape, ampMm) {
+    const ampPx = Math.round(ampMm * rm.pxPerMm);
+    if (!ampPx || shape === "none") return rm;
+    const h2 = rm.h + ampPx * 2;
+    const mask = new Uint8Array(rm.w * h2);
+    for (let x = 0; x < rm.w; x++) {
+      const t = rm.w > 1 ? x / (rm.w - 1) : 0; // 0..1 across the text
+      let shift = 0;
+      if (shape === "arcup") shift = -ampPx * (1 - Math.pow(2 * t - 1, 2));
+      else if (shape === "arcdown") shift = ampPx * (1 - Math.pow(2 * t - 1, 2));
+      else if (shape === "wave") shift = -ampPx * Math.sin(2 * Math.PI * t);
+      const yoff = Math.round(shift) + ampPx;
+      for (let y = 0; y < rm.h; y++) {
+        if (rm.mask[y * rm.w + x]) mask[(y + yoff) * rm.w + x] = 1;
+      }
+    }
+    return { mask, w: rm.w, h: h2, pxPerMm: rm.pxPerMm };
+  }
+
+  EMB.lettering = { FONTS, renderMask, components, componentRings, toObjects, warpMask };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.lettering;
 })(typeof self !== "undefined" ? self : globalThis);
 
@@ -3596,9 +3670,12 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       }
     }
     try {
+      const ranges = [];
       for (const o of state.objects) {
         threadFor(o.kind === "stitchfile" ? (o.color || "#888888") : o.color);
+        const s0 = p.stitches.length;
         appendCmds(p, objStitches(o));
+        ranges.push({ start: s0, end: p.stitches.length, ring: o.ring || null });
         if (o.kind === "fill" && o.blend && o.blendColor && o.blendColor !== o.color) {
           // the blend pass switched threads inside the object; keep the tracker honest
           const [r2, g2, b2] = hexToRgb(o.blendColor);
@@ -3606,6 +3683,9 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
           if (idx < 0) idx = M.addThread(p, r2, g2, b2, o.blendColor);
           curThread = idx;
         }
+      }
+      if ($("rmoverlap") && $("rmoverlap").checked) {
+        S.removeOverlaps(p, ranges, { overlapInset: 0.8, trimAt: $("trimat") ? num("trimat") : 5.0 });
       }
       M.end(p);
       S.applyTies(p, { tieInOut: $("ties") ? $("ties").checked : true });
@@ -4371,6 +4451,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
         density: num("density"),
         stitchLength: num("stitchlen"),
         angleDeg: num("fillangle"),
+        baseline: $("lbaseline") ? $("lbaseline").value : "none",
+        baselineAmp: num("lbaseamp") || 8,
       });
       const color = $("curcolor").value;
       snapshot();
@@ -4975,6 +5057,25 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     state.objects.push({ kind: "satin", railA: [[10, -5], [25, 15], [40, -5]], railB: [[10, -12], [25, 5], [40, -12]], color: "#4a8fe7" });
     fit();
   }
+  if (/[?&]rmdemo=1/.test(location.search)) { // screenshot staging: overlap cleanup
+    const circ = (cx, cy, r) => { const pts2 = []; for (let k = 0; k < 40; k++) { const t = (k / 40) * Math.PI * 2; pts2.push([cx + Math.cos(t) * r, cy + Math.sin(t) * r]); } return pts2; };
+    state.objects.push({ kind: "fill", ring: circ(-14, 0, 25), color: "#c0392b", fillAngle: 45, underlay: false, density: 0.6 });
+    state.objects.push({ kind: "fill", ring: circ(14, 0, 25), color: "#4a8fe7", fillAngle: 135, underlay: false, density: 0.6 });
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]larc=1/.test(location.search)) { // screenshot staging: lettering baseline warp
+    const r1 = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 20, { type: "fill", density: 0.45, bold: true });
+    const r2 = EMB.lettering.toObjects("استوديو", "Noto Naskh Arabic", 20, { type: "fill", density: 0.45, bold: true, baseline: "arcup", baselineAmp: 9 });
+    for (const o of r1.objects) { o.color = "#c0392b"; state.objects.push(o); }
+    for (const o of r2.objects) {
+      o.color = "#4a8fe7";
+      if (o.rows) o.rows = o.rows.map((row) => row.map((pt) => [pt[0], pt[1] - 38]));
+      state.objects.push(o);
+    }
+    $("showstitches").checked = false;
+    fit();
+  }
   if (/[?&]traveldemo=1/.test(location.search)) { // screenshot staging: nearest-point sequencing (after optimize)
     const mk = (x, y) => ({ kind: "fill", ring: [[x, y], [x, y + 14], [x + 14, y + 14], [x + 14, y]], color: "#c0392b", fillAngle: 45, underlay: false, density: 0.7, trimAt: 999 });
     state.objects.push(mk(-55, 8), mk(45, -18), mk(-48, -20), mk(38, 10));
@@ -5466,6 +5567,48 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       state.objects.length = 0;
       for (const o of saved) state.objects.push(o);
       state.dirty = true; buildPattern();
+    });
+    t("overlap-cleanup", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-20, -15], [-20, 15], [5, 15], [5, -15]], color: "#c0392b", underlay: false, density: 0.6 });
+      state.objects.push({ kind: "fill", ring: [[-5, -15], [-5, 15], [20, 15], [20, -15]], color: "#4a8fe7", underlay: false, density: 0.6 });
+      const stats = () => {
+        let n2 = 0, maxLen = 0, prev = null;
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) { prev = null; continue; }
+          n2++;
+          if (prev) maxLen = Math.max(maxLen, Math.hypot(s.x - prev.x, s.y - prev.y));
+          prev = s;
+        }
+        return [n2, maxLen];
+      };
+      $("rmoverlap").checked = false;
+      state.dirty = true; buildPattern();
+      const off = stats();
+      $("rmoverlap").checked = true;
+      state.dirty = true; buildPattern();
+      const on = stats();
+      if (!(on[0] < off[0] - 50)) throw new Error("too few removed: off=" + off[0] + " on=" + on[0]);
+      if (!(on[1] <= 7.6)) throw new Error("long stitch across removed region: " + on[1].toFixed(1));
+      $("rmoverlap").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("lettering-baseline", () => {
+      const flat = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "run" });
+      const arc = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "run", baseline: "arcup", baselineAmp: 6 });
+      if (!flat.objects.length || !arc.objects.length) throw new Error("empty lettering");
+      const yy = (objs) => {
+        let y0 = Infinity, y1 = -Infinity;
+        for (const o of objs) for (const q of o.ring) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+        return [y0, y1];
+      };
+      const f = yy(flat.objects), r = yy(arc.objects);
+      if (!(r[1] - f[1] > 4.5)) throw new Error("arc top did not rise: " + (r[1] - f[1]).toFixed(1));
+      if (!(r[0] - f[0] > 1)) throw new Error("arc bottom did not lift: " + (r[0] - f[0]).toFixed(1));
+      if (!((r[1] - r[0]) > (f[1] - f[0]))) throw new Error("arc did not grow height");
     });
     t("travel-optimize", () => {
       const saved = state.objects.slice();
