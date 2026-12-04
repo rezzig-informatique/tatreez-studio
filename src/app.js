@@ -22,7 +22,7 @@
   const KIND_AR = {
     fill: "تعبئة", outline: "حدود", run: "غرزة مستقيمة", satin: "ساتان",
     fillrows: "تعبئة نص", stitchfile: "ملف غرز", autosatin: "ساتان تلقائي",
-    cross: "تطريز صليبي", applique: "أبليكيه", rawstitches: "غرز خام",
+    cross: "تطريز صليبي", applique: "أبليكيه", rawstitches: "غرز خام", sequin: "ترتر",
   };
 
   /* ---------- pattern building ---------- */
@@ -43,6 +43,13 @@
       runStyle: o.runStyle != null ? o.runStyle : $("runstyle").value,
       cell: o.cell != null ? o.cell : num("cellsize"),
       appliqueWidth: o.appliqueWidth != null ? o.appliqueWidth : num("appwidth"),
+      sequinSize: o.sequinSize != null ? o.sequinSize : num("seqsize"),
+      seqSpacing: o.seqSpacing != null ? o.seqSpacing : num("seqspacing"),
+      seqFix: o.seqFix != null ? o.seqFix : $("seqfix").value,
+      smartCorners: o.smartCorners != null ? o.smartCorners : ($("smartcorners") ? $("smartcorners").checked : true),
+      shortStitching: o.shortStitching != null ? o.shortStitching : ($("shortstitch") ? $("shortstitch").checked : true),
+      fillOffset: o.fillOffset != null ? o.fillOffset : ($("filloffset") ? parseFloat($("filloffset").value) : 0.5),
+      trimAt: o.trimAt != null ? o.trimAt : ($("trimat") ? num("trimat") : 5.0),
     });
   }
 
@@ -128,6 +135,7 @@
     else if (o.kind === "autosatin") EMB.satinauto.emitAutoSatin(tp, o.ring, op);
     else if (o.kind === "cross") S.emitCross(tp, o.ring, op);
     else if (o.kind === "applique") S.emitApplique(tp, o.ring, op);
+    else if (o.kind === "sequin") S.emitSequin(tp, o.pts, op);
     else if (o.kind === "rawstitches") {
       for (const seg of o.segs) {
         if (!seg.length) continue;
@@ -150,6 +158,8 @@
       else if (s.cmd === C.TRIM) M.trim(p);
       else if (s.cmd === C.COLOR_CHANGE) M.colorChange(p);
       else if (s.cmd === C.STOP) M.stop(p);
+      else if (s.cmd === C.SEQ_MODE) M.seqMode(p);
+      else if (s.cmd === C.SEQ_EJECT) M.seqEject(p, s.x, s.y);
     }
   }
 
@@ -166,9 +176,12 @@
       }
     }
     try {
+      const ranges = [];
       for (const o of state.objects) {
         threadFor(o.kind === "stitchfile" ? (o.color || "#888888") : o.color);
+        const s0 = p.stitches.length;
         appendCmds(p, objStitches(o));
+        ranges.push({ start: s0, end: p.stitches.length, ring: o.ring || null });
         if (o.kind === "fill" && o.blend && o.blendColor && o.blendColor !== o.color) {
           // the blend pass switched threads inside the object; keep the tracker honest
           const [r2, g2, b2] = hexToRgb(o.blendColor);
@@ -177,7 +190,11 @@
           curThread = idx;
         }
       }
+      if ($("rmoverlap") && $("rmoverlap").checked) {
+        S.removeOverlaps(p, ranges, { overlapInset: 0.8, trimAt: $("trimat") ? num("trimat") : 5.0 });
+      }
       M.end(p);
+      S.applyTies(p, { tieInOut: $("ties") ? $("ties").checked : true });
       state.pattern = p;
     } catch (err) {
       state.pattern = null;
@@ -292,8 +309,18 @@
       if (s.cmd === C.COLOR_CHANGE) { ti = Math.min(ti + 1, p.threads.length - 1); prev = null; continue; }
       if (s.cmd === C.STOP) { prev = null; continue; }
       if (s.cmd === C.TRIM) { prev = null; continue; }
+      if (s.cmd === C.SEQ_MODE) { continue; }
       if (s.cmd === C.END) break;
       const pt = toScreen(s.x, s.y);
+      if (s.cmd === C.SEQ_EJECT) {
+        // draw a sequin disc (nominal 5 mm) at the drop point
+        ctx.strokeStyle = "rgb(" + col.r + "," + col.g + "," + col.b + ")";
+        ctx.fillStyle = "rgba(" + col.r + "," + col.g + "," + col.b + ",0.35)";
+        ctx.beginPath(); ctx.arc(pt[0], pt[1], Math.max(2, state.view.scale * 2.5), 0, 6.3);
+        ctx.fill(); ctx.stroke();
+        prev = pt;
+        continue;
+      }
       if (s.cmd === C.JUMP) {
         if (prev) {
           ctx.strokeStyle = "#5a6a7d66";
@@ -339,6 +366,20 @@
       }
       else if (o.kind === "autosatin") poly(o.ring, true);
       else if (o.kind === "run") poly(o.pts, false);
+      else if (o.kind === "sequin") {
+        poly(o.pts, false);
+        // exact sequin discs at each drop point
+        const g2 = EMB.geom, op2 = objParams(o);
+        const size = Math.max(2, op2.sequinSize || 5);
+        const step = Math.max(size, op2.seqSpacing || size * 1.2);
+        if (o.pts && o.pts.length >= 2) {
+          for (const q of g2.resample(o.pts, step)) {
+            const s = toScreen(q[0], q[1]);
+            ctx.beginPath(); ctx.arc(s[0], s[1], (size / 2) * state.view.scale, 0, 6.3);
+            ctx.stroke();
+          }
+        }
+      }
       else if (o.kind === "rawstitches") {
         ctx.lineWidth = 1;
         for (const seg of o.segs) poly(seg, false);
@@ -391,7 +432,7 @@
   function toolDown(pt, e) {
     if (state.tool === "pan") { panning = { x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy }; return; }
     if (state.tool === "zoom") { state.view.scale = Math.min(60, state.view.scale * 1.25); draw(); return; }
-    if (["run", "fill", "satin", "cross", "applique"].includes(state.tool)) {
+    if (["run", "fill", "satin", "cross", "applique", "sequin"].includes(state.tool)) {
       state.draft.push(snapPt(pt));
       draw();
     } else if (state.tool === "select") {
@@ -534,7 +575,7 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redo(); }
     if (!e.ctrlKey && !e.metaKey) {
-      const map = { v: "select", e: "edit", r: "run", s: "satin", f: "fill", x: "cross", a: "applique" };
+      const map = { v: "select", e: "edit", r: "run", s: "satin", f: "fill", x: "cross", a: "applique", t: "sequin" };
       const t = map[e.key.toLowerCase()];
       if (t) {
         const btn = document.querySelector('#tools [data-tool="' + t + '"]');
@@ -547,6 +588,10 @@
     if (state.tool === "run" && state.draft.length >= 2) {
       snapshot();
       state.objects.push({ kind: "run", pts: state.draft.slice(), color: $("curcolor").value });
+      state.draft = [];
+    } else if (state.tool === "sequin" && state.draft.length >= 2) {
+      snapshot();
+      state.objects.push({ kind: "sequin", pts: state.draft.slice(), color: $("curcolor").value });
       state.draft = [];
     } else if (["fill", "cross", "applique"].includes(state.tool) && state.draft.length >= 3) {
       snapshot();
@@ -912,6 +957,8 @@
         density: num("density"),
         stitchLength: num("stitchlen"),
         angleDeg: num("fillangle"),
+        baseline: $("lbaseline") ? $("lbaseline").value : "none",
+        baselineAmp: num("lbaseamp") || 8,
       });
       const color = $("curcolor").value;
       snapshot();
@@ -965,7 +1012,7 @@
     const rows = [
       "الغرز: " + a.stitches,
       "طول الغرزة: وسط " + a.avgLen.toFixed(2) + " · أقصر " + a.minLen.toFixed(2) + " · أطول " + a.maxLen.toFixed(2) + " مم",
-      "قفزات: " + a.jumps + " · قصّات: " + a.trims + " · تبديلات لون: " + a.changes + (a.stops ? " · توقفات: " + a.stops : ""),
+      "قفزات: " + a.jumps + " · قصّات: " + a.trims + " · تبديلات لون: " + a.changes + (a.stops ? " · توقفات: " + a.stops : "") + (a.sequins ? " · ترتر: " + a.sequins : ""),
       "الزمن التقديري عند " + ($("machspeed").value) + " غ/د: " + mm + " د " + ss + " ث",
     ];
     const warn = [];
@@ -1050,6 +1097,35 @@
       toast("تنبيه: غرز خام/ملف غرز — الكثافة تغيّرت مع التكبير؛ الأفضل تكبير العناصر القابلة للإعداد قبل التحويل", 5000);
     else toast("كُبّر العنصر " + Math.round(k * 100) + "%");
   });
+  $("xscaleall").addEventListener("click", () => {
+    const k = (parseFloat($("scaleallpct").value) || 100) / 100;
+    if (k <= 0.05 || k > 10) { toast("نسبة غير معقولة"); return; }
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, any = false;
+    for (const o of state.objects) {
+      const b = objBounds(o);
+      if (b) { any = true; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
+    }
+    if (!any) return;
+    snapshot();
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const f = (p) => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k];
+    let rawWarn = false;
+    for (const o of state.objects) {
+      if (o.kind === "stitchfile") {
+        for (const s of o.pattern.stitches) { if (s.x != null) { const q = f([s.x, s.y]); s.x = q[0]; s.y = q[1]; } }
+        if (Math.abs(k - 1) > 0.08) rawWarn = true;
+      } else {
+        for (const L of pointLists(o)) for (let i = 0; i < L.length; i++) L[i] = f(L[i]);
+        if (o.kind === "rawstitches" && Math.abs(k - 1) > 0.08) rawWarn = true;
+      }
+      o._cache = null;
+    }
+    refresh();
+    toast(rawWarn
+      ? "حُجّم التصميم كاملًا — تنبيه: العناصر الخام/ملفات الغرز تغيّرت كثافتها مع التحجيم"
+      : "حُجّم التصميم كاملًا " + Math.round(k * 100) + "% وأُعيد توليد الغرز بنفس الكثافة");
+  });
   $("xrot").addEventListener("click", () => {
     const deg = parseFloat($("rotdeg").value) || 0;
     const o0 = state.objects[state.selected];
@@ -1130,13 +1206,17 @@
   $("optcolors").addEventListener("click", () => {
     if (state.objects.length < 2) { toast("أضف عنصرين على الأقل"); return; }
     const before = EMB.optimize.colorChanges(state.objects);
-    const grouped = EMB.optimize.groupByColor(state.objects);
+    const travelBefore = EMB.optimize.totalTravel(state.objects);
+    const grouped = EMB.optimize.nearestWithinColor(EMB.optimize.groupByColor(state.objects));
     const after = EMB.optimize.colorChanges(grouped);
-    if (after === before) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
+    const travelAfter = EMB.optimize.totalTravel(grouped);
+    if (after === before && travelAfter >= travelBefore - 0.5) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
     snapshot();
     state.objects = grouped;
     refresh();
-    toast("أُعيد الترتيب: تبديلات اللون " + before + " ← " + after);
+    let msg = "أُعيد الترتيب: تبديلات اللون " + before + " ← " + after;
+    if (travelAfter < travelBefore - 0.5) msg += " · مسار القفزات " + Math.round(travelBefore) + "مم ← " + Math.round(travelAfter) + "مم";
+    toast(msg);
   });
 
   /* Render the pattern to an offscreen canvas (white fabric look) for previews. */
@@ -1245,10 +1325,11 @@
         else if (ext === "vp3") p = EMB.vp3.read(bytes);
         else if (ext === "xxx") p = EMB.xxx.read(bytes);
         else throw new Error("صيغة غير معروفة");
+        const removed = S.removeShortStitches(p, 0.4);
         snapshot();
         state.objects.push({ kind: "stitchfile", pattern: p, color: "#8a9bb0" });
         refresh();
-        toast("فُتح الملف: " + M.countStitches(p) + " غرزة، " + p.threads.length + " لون");
+        toast("فُتح الملف: " + M.countStitches(p) + " غرزة، " + p.threads.length + " لون" + (removed ? " — حُذفت " + removed + " غرزة قصيرة خطرة" : ""));
       } catch (err) { toast("تعذر فتح الملف: " + err.message); }
     };
     rd.readAsArrayBuffer(f);
@@ -1477,6 +1558,57 @@
   else restoreAutosave();
   if (/[?&]sim=1/.test(location.search)) { $("showstitches").checked = true; } // screenshot staging
   if (/[?&]shapes=1/.test(location.search)) { $("showstitches").checked = false; } // screenshot staging
+  if (/[?&]satinL=1/.test(location.search)) { // screenshot staging: smart-corner satin
+    state.objects.push({ kind: "satin", railA: [[-35, 15], [-8, 15], [-8, -15]], railB: [[-35, 22], [1, 22], [1, -15]], color: "#c0392b" });
+    state.objects.push({ kind: "satin", railA: [[10, -5], [25, 15], [40, -5]], railB: [[10, -12], [25, 5], [40, -12]], color: "#4a8fe7" });
+    fit();
+  }
+  if (/[?&]rmdemo=1/.test(location.search)) { // screenshot staging: overlap cleanup
+    const circ = (cx, cy, r) => { const pts2 = []; for (let k = 0; k < 40; k++) { const t = (k / 40) * Math.PI * 2; pts2.push([cx + Math.cos(t) * r, cy + Math.sin(t) * r]); } return pts2; };
+    state.objects.push({ kind: "fill", ring: circ(-14, 0, 25), color: "#c0392b", fillAngle: 45, underlay: false, density: 0.6 });
+    state.objects.push({ kind: "fill", ring: circ(14, 0, 25), color: "#4a8fe7", fillAngle: 135, underlay: false, density: 0.6 });
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]larc=1/.test(location.search)) { // screenshot staging: lettering baseline warp
+    const r1 = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 20, { type: "fill", density: 0.45, bold: true });
+    const r2 = EMB.lettering.toObjects("استوديو", "Noto Naskh Arabic", 20, { type: "fill", density: 0.45, bold: true, baseline: "arcup", baselineAmp: 9 });
+    for (const o of r1.objects) { o.color = "#c0392b"; state.objects.push(o); }
+    for (const o of r2.objects) {
+      o.color = "#4a8fe7";
+      if (o.rows) o.rows = o.rows.map((row) => row.map((pt) => [pt[0], pt[1] - 38]));
+      state.objects.push(o);
+    }
+    $("showstitches").checked = false;
+    fit();
+  }
+  if (/[?&]traveldemo=1/.test(location.search)) { // screenshot staging: nearest-point sequencing (after optimize)
+    const mk = (x, y) => ({ kind: "fill", ring: [[x, y], [x, y + 14], [x + 14, y + 14], [x + 14, y]], color: "#c0392b", fillAngle: 45, underlay: false, density: 0.7, trimAt: 999 });
+    state.objects.push(mk(-55, 8), mk(45, -18), mk(-48, -20), mk(38, 10));
+    state.objects = EMB.optimize.nearestWithinColor(EMB.optimize.groupByColor(state.objects));
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]offsetdemo=1/.test(location.search)) { // screenshot staging: fill offset fraction
+    state.objects.push({ kind: "fill", ring: [[-55, -20], [-55, 20], [-5, 20], [-5, -20]], color: "#c0392b", fillAngle: 0, underlay: false, density: 0.7, stitchLength: 3, fillOffset: 0 });
+    state.objects.push({ kind: "fill", ring: [[5, -20], [5, 20], [55, 20], [55, -20]], color: "#4a8fe7", fillAngle: 0, underlay: false, density: 0.7, stitchLength: 3, fillOffset: 0.5 });
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]wedge=1/.test(location.search)) { // screenshot staging: short stitching at narrow fill ends
+    state.objects.push({ kind: "fill", ring: [[-50, -22], [-50, 22], [30, 0]], color: "#c0392b", fillAngle: 90, underlay: false, density: 0.5 });
+    state.objects.push({ kind: "fill", ring: [[35, -22], [35, 22], [95, 0]], color: "#4a8fe7", fillAngle: 90, underlay: false, density: 0.5 });
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]sequin=1/.test(location.search)) { // screenshot staging: sequin run
+    const wave = [];
+    for (let k = 0; k <= 24; k++) { const x = -40 + k * 3.4; wave.push([x, Math.sin(k / 3.5) * 12]); }
+    state.objects.push({ kind: "sequin", pts: wave, color: "#e7b91c", sequinSize: 5, seqSpacing: 6, seqFix: "cross" });
+    const wave2 = wave.map((q) => [q[0], q[1] - 25]);
+    state.objects.push({ kind: "sequin", pts: wave2, color: "#4a8fe7", sequinSize: 3, seqSpacing: 4, seqFix: "star" });
+    fit();
+  }
   if (/[?&]chartdemo=1/.test(location.search)) { // screenshot staging: chart color snapping
     const mk = (pts, color) => { const o = { kind: "run", pts, color }; state.objects.push(o); };
     mk([[-30, 10], [-15, -10], [0, 10]], "#ff0000");
@@ -1845,6 +1977,207 @@
       const o = state.objects[state.objects.length - 1];
       if (o.color !== "#ed171f") throw new Error("snap gave " + o.color);
       state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("sequin", () => {
+      const before = state.objects.length;
+      state.objects.push({ kind: "sequin", pts: [[-20, 0], [0, 8], [20, 0]], color: "#e7b91c", sequinSize: 5, seqSpacing: 6, seqFix: "cross" });
+      state.dirty = true; buildPattern();
+      const cmds = state.pattern.stitches;
+      const ejects = cmds.filter((s) => s.cmd === C.SEQ_EJECT).length;
+      const modes = cmds.filter((s) => s.cmd === C.SEQ_MODE).length;
+      if (ejects < 6) throw new Error("too few sequins: " + ejects);
+      if (modes !== ejects * 2) throw new Error("seq mode pairs broken: " + modes + " vs " + ejects);
+      // DST carries the sequin commands: look for a 0x43-flagged record
+      const dst = EMB.dst.write(state.pattern);
+      let hasSeq = false;
+      for (let i = 512; i + 2 < dst.length; i += 3) { if (dst[i] === 0 && dst[i + 1] === 0 && dst[i + 2] === 0x43) { hasSeq = true; break; } }
+      if (!hasSeq) throw new Error("DST lost sequin mode records");
+      // DST round trip keeps the ejects
+      const back = EMB.dst.read(dst);
+      const e2 = back.stitches.filter((s) => s.cmd === C.SEQ_EJECT).length;
+      if (e2 !== ejects) throw new Error("DST round trip ejects " + e2 + " != " + ejects);
+      // contingency formats still export (ejects become jumps)
+      EMB.exp.write(state.pattern); EMB.jef.write(state.pattern); EMB.pec.write(state.pattern); EMB.xxx.write(state.pattern); EMB.vp3.write(state.pattern);
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("ties", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "run", pts: [[0, 0], [30, 0]], color: "#c0392b" });
+      state.objects.push({ kind: "run", pts: [[0, 10], [30, 10]], color: "#2fa36b" });
+      state.dirty = true; buildPattern();
+      const withTies = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      $("ties").checked = false;
+      state.dirty = true; buildPattern();
+      const without = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      if (withTies - without !== 14) throw new Error("tie delta " + (withTies - without));
+      $("ties").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("scale-all", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-10, -10], [10, -10], [10, 10], [-10, 10]], color: "#c0392b", fillAngle: 45 });
+      state.objects.push({ kind: "run", pts: [[-15, 15], [15, 15]], color: "#2fa36b" });
+      state.dirty = true; buildPattern();
+      const n1 = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      $("scaleallpct").value = "120";
+      $("xscaleall").click();
+      const b0 = objBounds(state.objects[0]);
+      const w = b0[2] - b0[0];
+      if (Math.abs(w - 24) > 0.01) throw new Error("width " + w + " != 24");
+      const cx = (b0[0] + b0[2]) / 2;
+      if (Math.abs(cx) > 0.01) throw new Error("center moved: " + cx);
+      const n2 = state.pattern.stitches.filter((s) => s.cmd === C.STITCH).length;
+      const ratio = n2 / n1;
+      if (ratio < 1.2 || ratio > 1.9) throw new Error("stitches not regenerated at density: ratio " + ratio);
+      // undo restores the original size
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("short-stitch-cleanup", () => {
+      const p2 = M.pattern("t");
+      M.addThread(p2, 0, 0, 0, "Black");
+      M.stitch(p2, 0, 0); M.stitch(p2, 0.1, 0); M.stitch(p2, 3, 0); M.end(p2);
+      const removed = S.removeShortStitches(p2, 0.4);
+      if (removed !== 1) throw new Error("removed " + removed);
+      if (p2.stitches.filter((s) => s.cmd === C.STITCH).length !== 2) throw new Error("kept wrong count");
+    });
+    t("smart-corners", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "satin", railA: [[-20, -14], [-6, -14], [-6, 0]], railB: [[-20, -10], [-2, -10], [-2, 0]], color: "#c0392b", underlay: false, pullComp: 0 });
+      const freq = () => {
+        const m = {};
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) continue;
+          const k = Math.round(s.x * 100) + "," + Math.round(s.y * 100);
+          m[k] = (m[k] || 0) + 1;
+        }
+        return Math.max.apply(null, Object.values(m));
+      };
+      $("smartcorners").checked = true;
+      state.dirty = true; buildPattern();
+      const fOn = freq();
+      if (fOn < 4) throw new Error("fan did not converge: " + fOn);
+      $("smartcorners").checked = false;
+      state.dirty = true; buildPattern();
+      const fOff = freq();
+      if (fOff > 2) throw new Error("unexpected convergence off: " + fOff);
+      $("smartcorners").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+t("overlap-cleanup", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-20, -15], [-20, 15], [5, 15], [5, -15]], color: "#c0392b", underlay: false, density: 0.6 });
+      state.objects.push({ kind: "fill", ring: [[-5, -15], [-5, 15], [20, 15], [20, -15]], color: "#4a8fe7", underlay: false, density: 0.6 });
+      const stats = () => {
+        let n2 = 0, maxLen = 0, prev = null;
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) { prev = null; continue; }
+          n2++;
+          if (prev) maxLen = Math.max(maxLen, Math.hypot(s.x - prev.x, s.y - prev.y));
+          prev = s;
+        }
+        return [n2, maxLen];
+      };
+      $("rmoverlap").checked = false;
+      state.dirty = true; buildPattern();
+      const off = stats();
+      $("rmoverlap").checked = true;
+      state.dirty = true; buildPattern();
+      const on = stats();
+      if (!(on[0] < off[0] - 50)) throw new Error("too few removed: off=" + off[0] + " on=" + on[0]);
+      if (!(on[1] <= 7.6)) throw new Error("long stitch across removed region: " + on[1].toFixed(1));
+      $("rmoverlap").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("lettering-baseline", () => {
+      const flat = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "run" });
+      const arc = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "run", baseline: "arcup", baselineAmp: 6 });
+      if (!flat.objects.length || !arc.objects.length) throw new Error("empty lettering");
+      const yy = (objs) => {
+        let y0 = Infinity, y1 = -Infinity;
+        for (const o of objs) for (const q of o.ring) { y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+        return [y0, y1];
+      };
+      const f = yy(flat.objects), r = yy(arc.objects);
+      if (!(r[1] - f[1] > 4.5)) throw new Error("arc top did not rise: " + (r[1] - f[1]).toFixed(1));
+      if (!(r[0] - f[0] > 1)) throw new Error("arc bottom did not lift: " + (r[0] - f[0]).toFixed(1));
+      if (!((r[1] - r[0]) > (f[1] - f[0]))) throw new Error("arc did not grow height");
+    });
+    t("travel-optimize", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      const mk = (x) => ({ kind: "fill", ring: [[x, 0], [x, 10], [x + 10, 10], [x + 10, 0]], color: "#c0392b" });
+      state.objects.push(mk(0), mk(100), mk(10));
+      const before = EMB.optimize.totalTravel(state.objects);
+      $("optcolors").click();
+      const after = EMB.optimize.totalTravel(state.objects);
+      if (!(after < before)) throw new Error("travel not cut: " + before + " -> " + after);
+      if (Math.round(after) !== 100) throw new Error("unexpected travel " + after);
+      if (state.objects[0].ring[0][0] !== 0 || state.objects[1].ring[0][0] !== 10 || state.objects[2].ring[0][0] !== 100)
+        throw new Error("unexpected order");
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("fill-offset", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-20, -20], [-20, 20], [20, 20], [20, -20]], color: "#c0392b", fillAngle: 0, underlay: false, density: 0.6 });
+      const aligned = () => {
+        const byX = {};
+        let hits = 0;
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) continue;
+          const k = Math.round(s.x * 5);
+          if (byX[k] != null && Math.abs(byX[k] - s.y) < 1.0) hits++;
+          byX[k] = s.y;
+        }
+        return hits;
+      };
+      $("filloffset").value = "0";
+      state.dirty = true; buildPattern();
+      const off = aligned();
+      $("filloffset").value = "0.5";
+      state.dirty = true; buildPattern();
+      const on = aligned();
+      if (!(on < 0.35 * off)) throw new Error("alignment not reduced: on=" + on + " off=" + off);
+      $("filloffset").value = "0.5";
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("short-stitching", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-30, -15], [-30, 15], [30, 0]], color: "#c0392b", fillAngle: 90, underlay: false, density: 0.5 });
+      const tipCount = () => {
+        let n2 = 0;
+        for (const s of state.pattern.stitches) if (s.cmd === C.STITCH && s.x > 18) n2++;
+        return n2;
+      };
+      $("shortstitch").checked = false;
+      state.dirty = true; buildPattern();
+      const off = tipCount();
+      $("shortstitch").checked = true;
+      state.dirty = true; buildPattern();
+      const on = tipCount();
+      if (!(on < off)) throw new Error("tip penetrations not reduced: on=" + on + " off=" + off);
+      if (!(on >= 0.3 * off)) throw new Error("tip suspiciously empty: on=" + on + " off=" + off);
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
       state.dirty = true; buildPattern();
     });
     const pass = results.filter((r) => r.startsWith("OK")).length;

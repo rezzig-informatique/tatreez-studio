@@ -72,7 +72,8 @@
   function toObjects(text, font, sizeMm, o) {
     o = o || {};
     const A = EMB.autodigitize;
-    const rm = renderMask(text, font, sizeMm, o.bold, o.pxPerMm || 8, o.spacingMm || 0);
+    let rm = renderMask(text, font, sizeMm, o.bold, o.pxPerMm || 8, o.spacingMm || 0);
+    if (o.baseline && o.baseline !== "none") rm = warpMask(rm, o.baseline, o.baselineAmp != null ? o.baselineAmp : sizeMm * 0.35);
     const objects = [];
     if (o.type === "run") {
       for (const ringMm of componentRings(rm)) objects.push({ kind: "outline", ring: ringMm });
@@ -86,6 +87,28 @@
     return { objects, widthMm: rm.w / rm.pxPerMm, heightMm: rm.h / rm.pxPerMm };
   }
 
-  EMB.lettering = { FONTS, renderMask, components, componentRings, toObjects };
+  /* Pure: warp a rendered mask along a baseline shape (Wilcom baseline
+   * transforms). shape: "arcup" | "arcdown" | "wave". ampMm in mm.
+   * Returns a new {mask,w,h,pxPerMm}; the mask grows vertically by 2*amp. */
+  function warpMask(rm, shape, ampMm) {
+    const ampPx = Math.round(ampMm * rm.pxPerMm);
+    if (!ampPx || shape === "none") return rm;
+    const h2 = rm.h + ampPx * 2;
+    const mask = new Uint8Array(rm.w * h2);
+    for (let x = 0; x < rm.w; x++) {
+      const t = rm.w > 1 ? x / (rm.w - 1) : 0; // 0..1 across the text
+      let shift = 0;
+      if (shape === "arcup") shift = -ampPx * (1 - Math.pow(2 * t - 1, 2));
+      else if (shape === "arcdown") shift = ampPx * (1 - Math.pow(2 * t - 1, 2));
+      else if (shape === "wave") shift = -ampPx * Math.sin(2 * Math.PI * t);
+      const yoff = Math.round(shift) + ampPx;
+      for (let y = 0; y < rm.h; y++) {
+        if (rm.mask[y * rm.w + x]) mask[(y + yoff) * rm.w + x] = 1;
+      }
+    }
+    return { mask, w: rm.w, h: h2, pxPerMm: rm.pxPerMm };
+  }
+
+  EMB.lettering = { FONTS, renderMask, components, componentRings, toObjects, warpMask };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.lettering;
 })(typeof self !== "undefined" ? self : globalThis);

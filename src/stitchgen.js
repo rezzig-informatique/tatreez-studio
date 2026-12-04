@@ -20,6 +20,16 @@
     runStyle: "single",  // single | back | triple (bean) — outline stitch styles
     cell: 2.2,           // mm cross-stitch cell size
     appliqueWidth: 2.5,  // mm applique cover border width
+    sequinSize: 5,       // mm sequin diameter
+    seqSpacing: 6,       // mm between sequin centers along the path
+    seqFix: "cross",     // none | cross | star — thread tacking over each sequin
+    tieInOut: true,      // automatic lock stitches at sew-segment boundaries
+    tieLen: 0.6,         // mm length of each lock stitch
+    smartCorners: true,  // mitre sharp satin bends (fan into the inner corner)
+    cornerAngle: 40,     // degrees of bend that counts as a corner
+    shortStitching: true, // space out fill stitches in narrow areas (Wilcom short stitching)
+    shortWidth: 6.0,     // mm: fill rows narrower than this get longer stitches
+    fillOffset: 0.5,     // fraction of stitch length that alternate fill rows shift (0 disables)
   };
 
   /* Fabric presets (starting points; tune per design). */
@@ -45,8 +55,10 @@
     const C = m.CMD;
     let prev = null;
     let minLen = Infinity, maxLen = 0, sumLen = 0, nSt = 0, shortCount = 0;
-    let jumps = 0, trims = 0, changes = 0, stops = 0;
+    let jumps = 0, trims = 0, changes = 0, stops = 0, sequins = 0;
     for (const s of p.stitches) {
+      if (s.cmd === C.SEQ_EJECT) { sequins++; prev = [s.x, s.y]; continue; }
+      if (s.cmd === C.SEQ_MODE) continue;
       if (s.cmd === C.STITCH) {
         if (prev) {
           const d = Math.hypot(s.x - prev[0], s.y - prev[1]);
@@ -72,7 +84,7 @@
       maxLen,
       avgLen: nSt ? sumLen / nSt : 0,
       shortCount,
-      jumps, trims, changes, stops,
+      jumps, trims, changes, stops, sequins,
       seconds: Math.round(sec),
     };
   }
@@ -185,9 +197,23 @@
         if (o.motif && o.motif !== "none") {
           pts = motifPoints(A, B, o, row);
         } else {
-          const n = Math.max(1, Math.ceil(L / o.stitchLength));
+          // Short stitching: in narrow parts of the fill, lengthen stitches
+          // (up to 2.5x at a point) so penetrations do not bunch at the ends;
+          // round() here lets a narrow row collapse to fewer, longer stitches.
+          const narrow = !isUnderlay && o.shortStitching && L < o.shortWidth;
+          const effLen = narrow ? o.stitchLength * Math.min(2.5, 2 - L / o.shortWidth) : o.stitchLength;
+          const n = Math.max(1, narrow ? Math.round(L / effLen) : Math.ceil(L / effLen));
+          // Offset fraction: alternate rows shift their interior penetrations by a
+          // fraction of the stitch spacing so rows interleave instead of aligning
+          // into visible columns (Wilcom tatami offset fraction).
+          const f = (!isUnderlay && o.fillOffset && row % 2 === 1) ? o.fillOffset : 0;
+          const seg = L / n;
           pts = [];
-          for (let k = 0; k <= n; k++) pts.push([A[0] + ((B[0] - A[0]) * k) / n, A[1] + ((B[1] - A[1]) * k) / n]);
+          for (let k = 0; k <= n; k++) {
+            let d = seg * k;
+            if (f && k > 0 && k < n) d = Math.min(seg * (k + f), L);
+            pts.push([A[0] + ((B[0] - A[0]) * d) / L, A[1] + ((B[1] - A[1]) * d) / L]);
+          }
         }
         if (prevExit && !isUnderlay) {
           // walk along the boundary from the last exit to this entry
@@ -353,11 +379,22 @@
 
     // main zigzag with pull compensation widening
     const pc = o.pullComp || 0;
-    m.travel(p, A[0][0], A[0][1], o.trimAt);
+    let Aw = A.map((pt, i) => widen(pt, B[i], pc));
+    let Bw = B.map((pt, i) => widen(pt, A[i], pc));
+    // smart corners: mitre sharp bends so the inner rail fans into one point
+    if (o.smartCorners !== false && EMB.smartcorner) {
+      const center = A.map((pt, i) => [(pt[0] + B[i][0]) / 2, (pt[1] + B[i][1]) / 2]);
+      const corners = EMB.smartcorner.detectCorners(center, o.cornerAngle || 40);
+      for (const c of corners) {
+        const r = EMB.smartcorner.mitreColumn(Aw, Bw, center, c, o.density);
+        Aw = r.A; Bw = r.B;
+      }
+    }
+    m.travel(p, Aw[0][0], Aw[0][1], o.trimAt);
     let side = 0;
     for (let i = 0; i <= count; i++) {
-      const ia = Math.min(i, A.length - 1), ib = Math.min(i, B.length - 1);
-      const pa = widen(A[ia], B[ib], pc), pb = widen(B[ib], A[ia], pc);
+      const ia = Math.min(i, Aw.length - 1), ib = Math.min(i, Bw.length - 1);
+      const pa = Aw[ia], pb = Bw[ib];
       const target = side === 0 ? pa : pb;
       emitSatinLine(p, target, o);
       side = 1 - side;
@@ -379,6 +416,7 @@
     const m = M();
     const cur = m.pos(p);
     const L = Math.hypot(pt[0] - cur[0], pt[1] - cur[1]);
+    if (L < 1e-9) return; // never sew in place
     if (L > o.satinMax) {
       const n = Math.ceil(L / o.satinMax);
       for (let k = 1; k <= n; k++) {
@@ -523,6 +561,185 @@
     }
   }
 
-  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, analyzePattern };
+  /* Sequin run: drop sequins at regular intervals along a path.
+   * Per sequin: jump to its center, SEQ_MODE on, SEQ_EJECT, SEQ_MODE off,
+   * then an optional thread tacking (cross or star) over the sequin.
+   * Only Tajima DST carries the sequin commands; other formats convert the
+   * eject to a jump (same contingency as pyembroidery) and the tacking
+   * stitches still secure the spot. */
+  function emitSequin(p, pts, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    if (!pts || pts.length < 2) return;
+    const size = Math.max(2, o.sequinSize || 5);
+    const step = Math.max(size, o.seqSpacing || size * 1.2);
+    const rs = g.resample(pts, step);
+    if (!rs.length) return;
+    const fix = o.seqFix || "cross";
+    const r = size / 2;
+    m.travel(p, rs[0][0], rs[0][1], o.trimAt);
+    for (let i = 0; i < rs.length; i++) {
+      const x = rs[i][0], y = rs[i][1];
+      if (i > 0) m.jump(p, x, y); // keep the needle clear between drops
+      m.seqMode(p);
+      m.seqEject(p, x, y);
+      m.seqMode(p);
+      if (fix === "cross") {
+        m.stitch(p, x - r, y); m.stitch(p, x + r, y); m.stitch(p, x, y);
+        m.stitch(p, x, y - r); m.stitch(p, x, y + r); m.stitch(p, x, y);
+      } else if (fix === "star") {
+        for (let k = 0; k < 3; k++) {
+          const a = (Math.PI * k) / 3;
+          const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+          m.stitch(p, x - dx, y - dy); m.stitch(p, x + dx, y + dy); m.stitch(p, x, y);
+        }
+      }
+    }
+  }
+
+  /* Automatic tie-in / tie-off lock stitches (Wilcom-style).
+   * A "sew segment" is a maximal run of STITCH commands. A segment earns a
+   * 3-stitch tie-in when it starts a color block (pattern start, after a
+   * color change, stop or trim) and a tie-off when the block ends there
+   * (before a trim, color change, stop or end). Segments separated only by
+   * plain jumps — like sequin tacking — are left alone so we don't add
+   * knots where the thread was never cut. Mutates and returns p. */
+  function applyTies(p, o) {
+    o = opts(o || {});
+    if (o.tieInOut === false) return p;
+    const C = M().CMD;
+    const L = Math.max(0.3, o.tieLen || 0.6);
+    const st = p.stitches;
+    const out = [];
+    // anchorCmd: last command that cuts or changes thread (TRIM/COLOR/STOP),
+    // ignoring plain jumps and sequin-mode toggles; needle: true needle position.
+    let anchorCmd = null;
+    let needle = [0, 0];
+    let i = 0;
+    const unit = (ax, ay, bx, by) => {
+      const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
+      return d > 1e-9 ? [dx / d, dy / d] : null;
+    };
+    while (i < st.length) {
+      const s = st[i];
+      if (s.cmd !== C.STITCH) {
+        out.push(s);
+        if (s.cmd === C.JUMP) { needle = [s.x, s.y]; }
+        else if (s.cmd === C.SEQ_MODE) { /* invisible to anchoring */ }
+        else { anchorCmd = s.cmd; needle = [s.x, s.y]; }
+        i++;
+        continue;
+      }
+      let j = i;
+      let segLen = Math.hypot(st[i].x - needle[0], st[i].y - needle[1]); // entry move is sewn too
+      while (j < st.length && st[j].cmd === C.STITCH) {
+        if (j > i) segLen += Math.hypot(st[j].x - st[j - 1].x, st[j].y - st[j - 1].y);
+        j++;
+      }
+      const nextCmd = j < st.length ? st[j].cmd : null;
+      const blockStart = anchorCmd === null || anchorCmd === C.TRIM || anchorCmd === C.COLOR_CHANGE || anchorCmd === C.STOP;
+      const blockEnd = nextCmd === null || nextCmd === C.TRIM || nextCmd === C.COLOR_CHANGE || nextCmd === C.STOP || nextCmd === C.END;
+      const first = st[i], last = st[j - 1];
+      if (blockStart && segLen >= 2) {
+        // anchor at the needle when the entry move is real, else at the first stitch
+        let ax = needle[0], ay = needle[1];
+        let u = unit(ax, ay, first.x, first.y);
+        if (!u && j - i >= 2) { ax = first.x; ay = first.y; u = unit(first.x, first.y, st[i + 1].x, st[i + 1].y); }
+        if (u) {
+          out.push({ x: ax + u[0] * L, y: ay + u[1] * L, cmd: C.STITCH });
+          out.push({ x: ax, y: ay, cmd: C.STITCH });
+          out.push({ x: ax + u[0] * L, y: ay + u[1] * L, cmd: C.STITCH });
+          out.push({ x: ax, y: ay, cmd: C.STITCH });
+        }
+      }
+      for (let k = i; k < j; k++) out.push(st[k]);
+      if (blockEnd && segLen >= 2) {
+        const u = j - i >= 2 ? unit(st[j - 2].x, st[j - 2].y, last.x, last.y) : unit(needle[0], needle[1], last.x, last.y);
+        if (u) {
+          out.push({ x: last.x - u[0] * L, y: last.y - u[1] * L, cmd: C.STITCH });
+          out.push({ x: last.x, y: last.y, cmd: C.STITCH });
+          out.push({ x: last.x - u[0] * L, y: last.y - u[1] * L, cmd: C.STITCH });
+        }
+      }
+      anchorCmd = C.STITCH;
+      needle = [last.x, last.y];
+      i = j;
+    }
+    p.stitches = out;
+    return p;
+  }
+
+  /* Remove stitches shorter than minLen from a pattern (stitch cleanup for
+   * imported files; our generators already merge at minStitch). A stitch
+   * closer than minLen to the previous kept position is dropped — the needle
+   * simply does not move for it. All commands are preserved. Returns the
+   * number of stitches removed. */
+  function removeShortStitches(p, minLen) {
+    const C = M().CMD;
+    const L = Math.max(0.1, minLen || 0.4);
+    const out = [];
+    let prev = null;
+    let removed = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.STITCH) {
+        if (prev && Math.hypot(s.x - prev[0], s.y - prev[1]) < L) { removed++; continue; }
+        prev = [s.x, s.y];
+        out.push(s);
+      } else {
+        out.push(s);
+        if (s.cmd === C.JUMP || s.cmd === C.SEQ_EJECT || s.cmd === C.TRIM || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) prev = [s.x, s.y];
+      }
+    }
+    p.stitches = out;
+    return removed;
+  }
+
+  /* Remove lower-layer stitches hidden under later (top) closed-ring objects,
+   * Wilcom "remove overlap" style. ranges: [{start,end,ring}] stitch-index
+   * spans per object. Dropped runs are converted to jumps (trim past trimAt)
+   * so no long stitch ever spans a removed region. Returns removed count. */
+  function removeOverlaps(p, ranges, o) {
+    o = o || {};
+    const inset = o.overlapInset != null ? o.overlapInset : 0.8;
+    const trimAt = o.trimAt || 5.0;
+    const g = G();
+    const ST = 0; // model.CMD.STITCH
+    const tops = ranges.map((r) => (r.ring && r.ring.length >= 3 ? g.offsetRing(r.ring, -inset) : null));
+    const boxes = tops.map((t) => (t ? g.ringBounds(t) : null));
+    const remove = new Uint8Array(p.stitches.length);
+    let removed = 0;
+    for (let i = 0; i < ranges.length; i++) {
+      for (let j = i + 1; j < ranges.length; j++) {
+        if (!tops[j]) continue;
+        const bb = boxes[j];
+        for (let k = ranges[i].start; k < ranges[i].end && k < p.stitches.length; k++) {
+          const st = p.stitches[k];
+          if (st.cmd !== ST || remove[k]) continue;
+          if (st.x < bb[0] || st.x > bb[2] || st.y < bb[1] || st.y > bb[3]) continue;
+          if (g.pointInRing([st.x, st.y], tops[j])) { remove[k] = 1; removed++; }
+        }
+      }
+    }
+    if (!removed) return 0;
+    const out = [];
+    let lastKept = null, gap = false;
+    for (let k = 0; k < p.stitches.length; k++) {
+      const st = p.stitches[k];
+      if (st.cmd === ST && remove[k]) { gap = true; continue; }
+      if (st.cmd === ST && gap && lastKept) {
+        const d = Math.hypot(st.x - lastKept[0], st.y - lastKept[1]);
+        if (d > 1e-9) {
+          if (d >= trimAt) out.push({ cmd: 2 }); // TRIM
+          out.push({ cmd: 1, x: st.x, y: st.y }); // JUMP to the next kept stitch
+        }
+      }
+      if (st.cmd === ST) { lastKept = [st.x, st.y]; gap = false; }
+      out.push(st);
+    }
+    p.stitches = out;
+    return removed;
+  }
+
+  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, emitSequin, applyTies, removeShortStitches, analyzePattern, removeOverlaps };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.stitchgen;
 })(typeof self !== "undefined" ? self : globalThis);

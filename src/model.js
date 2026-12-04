@@ -3,7 +3,7 @@
 (function (root) {
   const EMB = (root.EMB = root.EMB || {});
 
-  const CMD = { STITCH: 0, JUMP: 1, TRIM: 2, COLOR_CHANGE: 3, STOP: 4, END: 5 };
+  const CMD = { STITCH: 0, JUMP: 1, TRIM: 2, COLOR_CHANGE: 3, STOP: 4, END: 5, SEQ_MODE: 6, SEQ_EJECT: 7 };
 
   function pattern(name) {
     return { name: name || "Untitled", stitches: [], threads: [] };
@@ -29,6 +29,10 @@
   function colorChange(p) { const q = pos(p); push(p, q[0], q[1], CMD.COLOR_CHANGE); }
   function stop(p) { const q = pos(p); push(p, q[0], q[1], CMD.STOP); }
   function end(p) { const q = pos(p); push(p, q[0], q[1], CMD.END); }
+  /* Sequin commands (Tajima sequin head). SEQ_MODE toggles sequin mode on/off
+   * with no needle move; SEQ_EJECT drops one sequin at the current point. */
+  function seqMode(p) { const q = pos(p); push(p, q[0], q[1], CMD.SEQ_MODE); }
+  function seqEject(p, x, y) { push(p, x, y, CMD.SEQ_EJECT); }
 
   /* Move to (x,y) with a jump, inserting a trim first when far. */
   function travel(p, x, y, trimAtMm) {
@@ -79,6 +83,7 @@
     let cx = 0, cy = 0;
     for (const s of p.stitches) {
       if (s.cmd === CMD.TRIM) { cb(0, 0, CMD.TRIM); continue; }
+      if (s.cmd === CMD.SEQ_MODE) { cb(0, 0, CMD.SEQ_MODE); continue; }
       if (s.cmd === CMD.COLOR_CHANGE || s.cmd === CMD.STOP || s.cmd === CMD.END) {
         cb(0, 0, s.cmd);
         if (s.cmd === CMD.END) break;
@@ -97,7 +102,7 @@
   }
 
   EMB.model = {
-    CMD, pattern, addThread, stitch, jump, trim, colorChange, stop, end, travel,
+    CMD, pattern, addThread, stitch, jump, trim, colorChange, stop, end, travel, seqMode, seqEject,
     pos, bounds, countStitches, countColorChanges, colorBlocks, walk,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.model;
