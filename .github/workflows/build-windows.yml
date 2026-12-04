@@ -32,7 +32,7 @@ jobs:
         run: npm run build
       - name: Build portable exe
         env:
-        TARGET_SUFFIX: ${{ matrix.suffix }}
+          TARGET_SUFFIX: ${{ matrix.suffix }}
         run: npx electron-builder --win portable --publish never
       - name: Checksums
         shell: bash
