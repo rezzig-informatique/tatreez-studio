@@ -5,13 +5,9 @@
 
 | | |
 |---|---|
-| ![Editor v2.7: Arabic tools and stitch simulation / المحرر](docs/screenshots/app-v2.7.0-ui.png) | ![Design demo v2.7 / عرض تصميم](docs/screenshots/app-v2.7.0-demo.png) |
-| ![Mobile layout v2.7 / واجهة الهاتف](docs/screenshots/app-v2.7.0-mobile.png) | ![Editor v2.5 / المحرر](docs/screenshots/ui-v2.5.png) |
+| ![Editor: Arabic tools and stitch simulation / المحرر](docs/screenshots/app-v2.7.0-ui.png) | ![Design demo / عرض تصميم](docs/screenshots/app-v2.7.0-demo.png) |
+| ![Mobile layout / واجهة الهاتف](docs/screenshots/app-v2.7.0-mobile.png) | ![Editor v2.5 / المحرر](docs/screenshots/ui-v2.5.png) |
 
-
-Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
-
-# Tatreez Studio
 
 Arabic-first embroidery and sewing design software. Free, fully offline, original code by **Fateh Rezzig**, MIT licensed. (Arabic readme: [README.ar.md](README.ar.md))
 
@@ -58,6 +54,8 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 - **Short Stitching at narrow fill ends:** in tapered fill sections (rows narrower than 6 mm) stitches lengthen automatically up to 2.5x the nominal length, so narrow rows collapse into fewer, longer stitches instead of bunched short ones — the Wilcom Short Stitching idea. Measured on a tapered triangle: 12% fewer penetrations in the tip zone, wide areas completely unchanged. On by default, toggleable in settings. Underlay and motif fills are unaffected.
 - **Fill row Offset Fraction:** alternate fill rows shift their penetrations by a quarter or half stitch so rows interleave like brickwork instead of stacking into visible columns — Wilcom's tatami Offset Fraction. Measured: 84% fewer between-row alignments with identical stitch count and full edge coverage. Three settings: none / quarter / half stitch (default). Underlay is not offset.
 - **Closest-point sequencing + trim threshold:** the "arrange objects" button no longer just groups colors — it orders the objects inside each color group by greedy nearest neighbor (each object's entry closest to the previous exit), shortening the jump path between objects, Wilcom Closest-Point style. The jump-to-trim threshold is now adjustable in settings (jumps longer than it get a trim, default 5 mm) and is honored per object. The first object of each color stays fixed and color first-appearance order is preserved.
+- **Lettering baseline warp:** text is no longer straight only — pick an upward arc, downward arc or wave with an amplitude in mm and the whole line bends (satin, fill or outline), Wilcom baseline-transform style. Works with shaped Arabic, bold and letter spacing. The warp keeps the text center in place and raises/lowers the ends.
+- **Overlap removal between layers:** when a fill covers an earlier fill, the hidden lower-layer stitches are deleted (with a 0.8 mm safety inset inside the top shape's boundary) so bulk, puckering and sew time drop — Wilcom Remove Overlap style. The resulting gaps convert to jumps (or trims past the threshold) so no long stitch ever spans a removed region. On by default, toggleable in settings. Works between closed-ring objects (fills, stamps, applique, auto-satin).
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.

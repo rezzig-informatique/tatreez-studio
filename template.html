@@ -189,6 +189,10 @@
       <div><label>تباعد الحروف (مم)</label><input type="number" id="lspacing" value="0" min="-2" max="10" step="0.5"></div>
       <div><label>&nbsp;</label><div class="chk" style="margin:0"><input type="checkbox" id="lbold"><span>عريض</span></div></div>
     </div>
+    <div class="row">
+      <div><label>خط الأساس</label><select id="lbaseline"><option value="none">مستقيم</option><option value="arcup">قوس للأعلى</option><option value="arcdown">قوس للأسفل</option><option value="wave">موجة</option></select></div>
+      <div><label>مقدار الانحناء (مم)</label><input type="number" id="lbaseamp" value="8" min="1" max="40" step="0.5"></div>
+    </div>
     <button id="ladd" class="wide primary">أضف النص</button>
 
     <h2>فتح ملف تطريز</h2>
@@ -284,6 +288,7 @@
     <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
     <div class="chk"><input type="checkbox" id="smartcorners" checked><span>زوايا ذكية للساتان — تمييل الزوايا الحادة (Smart Corners)</span></div>
     <div class="chk"><input type="checkbox" id="shortstitch" checked><span>تباعد الغرز في الأجزاء الضيقة من التعبئة (Short Stitching)</span></div>
+    <div class="chk"><input type="checkbox" id="rmoverlap" checked><span>إزالة الغرز المتراكبة تحت الطبقات العليا (تخفيف السماكة)</span></div>
     <label>القفزات الطويلة تُقصّ بعد (مم)</label>
     <input type="number" id="trimat" value="5.0" min="2" max="50" step="0.5">
     <label>إزاحة صفوف التعبئة (Offset Fraction)</label>
