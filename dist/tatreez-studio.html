@@ -282,6 +282,7 @@
     <div class="note">أوامر إسقاط الترتر تُكتب في ملف DST فقط (آلات مزوّدة برأس ترتر). بقية الصيغ تحوّلها قفزات ويبقى التثبيت بالخيط — نفس سلوك البرامج المرجعية.</div>
     <div class="chk"><input type="checkbox" id="underlay" checked><span>تأسيس تحتي (Underlay)</span></div>
     <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
+    <div class="chk"><input type="checkbox" id="smartcorners" checked><span>زوايا ذكية للساتان — تمييل الزوايا الحادة (Smart Corners)</span></div>
       <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
       <label>لون المزج الثاني</label>
       <input type="color" id="blendcolor" value="#ffffff">
@@ -758,6 +759,107 @@ EMB.palette.nearest = function(list, r, g, b){
 if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 })(typeof self!=="undefined"?self:globalThis);
 
+/* ===== src/smartcorner.js ===== */
+/* Smart corners for satin columns (Wilcom "Smart Corners" parity) — pure
+ * geometry, no DOM. Not yet wired into emitSatin; covered by its own tests.
+ *
+ * A satin column is two rails resampled into paired penetration points
+ * A[i] (rail A) and B[i] (rail B); the zigzag sews A[i] -> B[i] -> A[i+1].
+ * At a sharp bend the zigzag stitches overlap on the inner side (bulge,
+ * thread breaks). A mitred corner collapses the inner-rail points near the
+ * bend onto the single inner corner point, so every outer-rail penetration
+ * sews to that one point: the stitches fan out of the corner exactly how a
+ * mitred satin corner sews. No pair is skipped and no zero-length stitch is
+ * created, because outer points alternate with the pin.
+ */
+(function (root) {
+  const EMB = (root.EMB = root.EMB || {});
+
+  /* Turn angle (degrees, 0 = straight) between segments a->b and b->c. */
+  function turnAngle3(a, b, c) {
+    const v1 = [b[0] - a[0], b[1] - a[1]], v2 = [c[0] - b[0], c[1] - b[1]];
+    const l1 = Math.hypot(v1[0], v1[1]), l2 = Math.hypot(v2[0], v2[1]);
+    if (l1 < 1e-9 || l2 < 1e-9) return 0;
+    const dot = (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2);
+    return (Math.acos(Math.max(-1, Math.min(1, dot))) * 180) / Math.PI;
+  }
+
+  /* Turn angle (degrees, 0 = straight) of the polyline at index i. */
+  function turnAngle(pts, i) {
+    return turnAngle3(pts[i - 1], pts[i], pts[i + 1]);
+  }
+
+  /* Indices of the centerline where the column bends more than minAngleDeg.
+   * The angle is measured across a window (windowMm of arc, default 3 mm),
+   * not between neighboring samples, so finely resampled rails still show
+   * their bend. Only the sharpest point per bend is returned. */
+  function detectCorners(center, minAngleDeg, windowMm) {
+    const lim = minAngleDeg == null ? 40 : minAngleDeg;
+    const win = windowMm || 3;
+    let total = 0;
+    for (let i = 1; i < center.length; i++) total += Math.hypot(center[i][0] - center[i - 1][0], center[i][1] - center[i - 1][1]);
+    const avgStep = total / Math.max(1, center.length - 1);
+    const k = Math.max(1, Math.round(win / Math.max(0.05, avgStep)));
+    const out = [];
+    for (let i = k; i < center.length - k; i++) {
+      const ang = turnAngle3(center[i - k], center[i], center[i + k]);
+      if (ang < lim) continue;
+      const last = out[out.length - 1];
+      if (last != null && i - last <= 2 * k) {
+        const lang = turnAngle3(center[last - k], center[last], center[last + k]);
+        if (ang > lang) out[out.length - 1] = i;
+        continue;
+      }
+      out.push(i);
+    }
+    return out;
+  }
+
+  /* Mitre one column at corner index c (index into the paired arrays).
+   * A, B: paired penetration arrays (same length). center: centerline points
+   * (same indexing). density: nominal mm between penetrations along a rail.
+   * Returns { A, B } — new arrays. The inner rail is the one whose arc
+   * spacing shrinks more at the bend; its points around the corner converge
+   * onto the inner corner point. The window size follows the column width
+   * at the corner (like a real mitre) and extends while inner-rail spacing
+   * stays compressed below 70% of the nominal density. */
+  function mitreColumn(A, B, center, c, density) {
+    const n = A.length;
+    const A2 = A.map((p) => p.slice()), B2 = B.map((p) => p.slice());
+    if (c < 1 || c >= n - 1 || c >= center.length - 1) return { A: A2, B: B2 };
+    const arc = (R, i) => Math.hypot(R[i][0] - R[i - 1][0], R[i][1] - R[i - 1][1]);
+    const shrinkA = arc(A, c) + (c + 1 < n ? arc(A, c + 1) : 0);
+    const shrinkB = arc(B, c) + (c + 1 < n ? arc(B, c + 1) : 0);
+    const innerIsA = shrinkA <= shrinkB;
+    const inner = innerIsA ? A2 : B2;
+    const innerSrc = innerIsA ? A : B;
+    const pin = innerSrc[c].slice(); // the inner corner point
+    // Window: the fan region. Base size from the column width at the corner
+    // (like a real mitre), extended further while the inner rail's spacing
+    // stays compressed below 70% of the nominal density.
+    const width = Math.hypot(A[c][0] - B[c][0], A[c][1] - B[c][1]);
+    const winMm = Math.max(2 * (density || 0.4), width * 0.6);
+    const lim = Math.max(0.3, (density || 0.4) * 0.7);
+    let lo = c, hi = c, acc = 0;
+    while (lo > 0) {
+      const d = Math.hypot(innerSrc[lo][0] - innerSrc[lo - 1][0], innerSrc[lo][1] - innerSrc[lo - 1][1]);
+      if (acc + d > winMm && d >= lim) break;
+      acc += d; lo--;
+    }
+    acc = 0;
+    while (hi < n - 1) {
+      const d = Math.hypot(innerSrc[hi + 1][0] - innerSrc[hi][0], innerSrc[hi + 1][1] - innerSrc[hi][1]);
+      if (acc + d > winMm && d >= lim) break;
+      acc += d; hi++;
+    }
+    for (let i = lo; i <= hi; i++) inner[i] = pin.slice();
+    return { A: A2, B: B2 };
+  }
+
+  EMB.smartcorner = { turnAngle, turnAngle3, detectCorners, mitreColumn };
+  if (typeof module !== "undefined" && module.exports) module.exports = EMB.smartcorner;
+})(typeof self !== "undefined" ? self : globalThis);
+
 /* ===== src/stitchgen.js ===== */
 /* Stitch generation: running stitch, fill (tatami), satin columns,
  * underlay and pull compensation. Pure functions, no DOM. */
@@ -786,6 +888,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     seqFix: "cross",     // none | cross | star — thread tacking over each sequin
     tieInOut: true,      // automatic lock stitches at sew-segment boundaries
     tieLen: 0.6,         // mm length of each lock stitch
+    smartCorners: true,  // mitre sharp satin bends (fan into the inner corner)
+    cornerAngle: 40,     // degrees of bend that counts as a corner
   };
 
   /* Fabric presets (starting points; tune per design). */
@@ -1121,11 +1225,22 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
 
     // main zigzag with pull compensation widening
     const pc = o.pullComp || 0;
-    m.travel(p, A[0][0], A[0][1], o.trimAt);
+    let Aw = A.map((pt, i) => widen(pt, B[i], pc));
+    let Bw = B.map((pt, i) => widen(pt, A[i], pc));
+    // smart corners: mitre sharp bends so the inner rail fans into one point
+    if (o.smartCorners !== false && EMB.smartcorner) {
+      const center = A.map((pt, i) => [(pt[0] + B[i][0]) / 2, (pt[1] + B[i][1]) / 2]);
+      const corners = EMB.smartcorner.detectCorners(center, o.cornerAngle || 40);
+      for (const c of corners) {
+        const r = EMB.smartcorner.mitreColumn(Aw, Bw, center, c, o.density);
+        Aw = r.A; Bw = r.B;
+      }
+    }
+    m.travel(p, Aw[0][0], Aw[0][1], o.trimAt);
     let side = 0;
     for (let i = 0; i <= count; i++) {
-      const ia = Math.min(i, A.length - 1), ib = Math.min(i, B.length - 1);
-      const pa = widen(A[ia], B[ib], pc), pb = widen(B[ib], A[ia], pc);
+      const ia = Math.min(i, Aw.length - 1), ib = Math.min(i, Bw.length - 1);
+      const pa = Aw[ia], pb = Bw[ib];
       const target = side === 0 ? pa : pb;
       emitSatinLine(p, target, o);
       side = 1 - side;
@@ -1147,6 +1262,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     const m = M();
     const cur = m.pos(p);
     const L = Math.hypot(pt[0] - cur[0], pt[1] - cur[1]);
+    if (L < 1e-9) return; // never sew in place
     if (L > o.satinMax) {
       const n = Math.ceil(L / o.satinMax);
       for (let k = 1; k <= n; k++) {
@@ -3262,6 +3378,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       sequinSize: o.sequinSize != null ? o.sequinSize : num("seqsize"),
       seqSpacing: o.seqSpacing != null ? o.seqSpacing : num("seqspacing"),
       seqFix: o.seqFix != null ? o.seqFix : $("seqfix").value,
+      smartCorners: o.smartCorners != null ? o.smartCorners : ($("smartcorners") ? $("smartcorners").checked : true),
     });
   }
 
@@ -4758,6 +4875,11 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   else restoreAutosave();
   if (/[?&]sim=1/.test(location.search)) { $("showstitches").checked = true; } // screenshot staging
   if (/[?&]shapes=1/.test(location.search)) { $("showstitches").checked = false; } // screenshot staging
+  if (/[?&]satinL=1/.test(location.search)) { // screenshot staging: smart-corner satin
+    state.objects.push({ kind: "satin", railA: [[-35, 15], [-8, 15], [-8, -15]], railB: [[-35, 22], [1, 22], [1, -15]], color: "#c0392b" });
+    state.objects.push({ kind: "satin", railA: [[10, -5], [25, 15], [40, -5]], railB: [[10, -12], [25, 5], [40, -12]], color: "#4a8fe7" });
+    fit();
+  }
   if (/[?&]sequin=1/.test(location.search)) { // screenshot staging: sequin run
     const wave = [];
     for (let k = 0; k <= 24; k++) { const x = -40 + k * 3.4; wave.push([x, Math.sin(k / 3.5) * 12]); }
@@ -5204,6 +5326,32 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const removed = S.removeShortStitches(p2, 0.4);
       if (removed !== 1) throw new Error("removed " + removed);
       if (p2.stitches.filter((s) => s.cmd === C.STITCH).length !== 2) throw new Error("kept wrong count");
+    });
+    t("smart-corners", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "satin", railA: [[-20, -14], [-6, -14], [-6, 0]], railB: [[-20, -10], [-2, -10], [-2, 0]], color: "#c0392b", underlay: false, pullComp: 0 });
+      const freq = () => {
+        const m = {};
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) continue;
+          const k = Math.round(s.x * 100) + "," + Math.round(s.y * 100);
+          m[k] = (m[k] || 0) + 1;
+        }
+        return Math.max.apply(null, Object.values(m));
+      };
+      $("smartcorners").checked = true;
+      state.dirty = true; buildPattern();
+      const fOn = freq();
+      if (fOn < 4) throw new Error("fan did not converge: " + fOn);
+      $("smartcorners").checked = false;
+      state.dirty = true; buildPattern();
+      const fOff = freq();
+      if (fOff > 2) throw new Error("unexpected convergence off: " + fOff);
+      $("smartcorners").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
     });
     const pass = results.filter((r) => r.startsWith("OK")).length;
     document.title = "SELFTEST " + pass + "/" + results.length + " " + results.join(" | ");
