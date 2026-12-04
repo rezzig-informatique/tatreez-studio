@@ -284,6 +284,14 @@
     <div class="chk"><input type="checkbox" id="ties" checked><span>غرز ربط تلقائية في بداية ونهاية كل مقطع (Tie in/out)</span></div>
     <div class="chk"><input type="checkbox" id="smartcorners" checked><span>زوايا ذكية للساتان — تمييل الزوايا الحادة (Smart Corners)</span></div>
     <div class="chk"><input type="checkbox" id="shortstitch" checked><span>تباعد الغرز في الأجزاء الضيقة من التعبئة (Short Stitching)</span></div>
+    <label>القفزات الطويلة تُقصّ بعد (مم)</label>
+    <input type="number" id="trimat" value="5.0" min="2" max="50" step="0.5">
+    <label>إزاحة صفوف التعبئة (Offset Fraction)</label>
+    <select id="filloffset">
+      <option value="0">بدون إزاحة</option>
+      <option value="0.25">ربع غرزة</option>
+      <option value="0.5" selected>نصف غرزة</option>
+    </select>
       <div class="chk"><input type="checkbox" id="blendon"><span>مزج لونين في التعبئة (تظليل ناعم)</span></div>
       <label>لون المزج الثاني</label>
       <input type="color" id="blendcolor" value="#ffffff">
@@ -329,7 +337,7 @@
     </div>
     <button id="echobtn" class="wide">أضف أطياف حول العنصر المحدد (Echo)</button>
     <button id="basting" class="wide">أضف إطار تثبيت (Basting) حول كل التصميم</button>
-    <button id="optcolors" class="wide">رتّب العناصر لتقليل تبديل اللون</button>
+    <button id="optcolors" class="wide">رتّب العناصر: أقل تبديل لون + أقصر مسار قفزات</button>
     <button id="exppng" class="wide">صدّر معاينة التصميم PNG (للزبائن)</button>
     <button id="worksheetbtn" class="wide">ورقة الإنتاج (طباعة / PDF)</button>
 
@@ -893,6 +901,7 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     cornerAngle: 40,     // degrees of bend that counts as a corner
     shortStitching: true, // space out fill stitches in narrow areas (Wilcom short stitching)
     shortWidth: 6.0,     // mm: fill rows narrower than this get longer stitches
+    fillOffset: 0.5,     // fraction of stitch length that alternate fill rows shift (0 disables)
   };
 
   /* Fabric presets (starting points; tune per design). */
@@ -1066,8 +1075,17 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
           const narrow = !isUnderlay && o.shortStitching && L < o.shortWidth;
           const effLen = narrow ? o.stitchLength * Math.min(2.5, 2 - L / o.shortWidth) : o.stitchLength;
           const n = Math.max(1, narrow ? Math.round(L / effLen) : Math.ceil(L / effLen));
+          // Offset fraction: alternate rows shift their interior penetrations by a
+          // fraction of the stitch spacing so rows interleave instead of aligning
+          // into visible columns (Wilcom tatami offset fraction).
+          const f = (!isUnderlay && o.fillOffset && row % 2 === 1) ? o.fillOffset : 0;
+          const seg = L / n;
           pts = [];
-          for (let k = 0; k <= n; k++) pts.push([A[0] + ((B[0] - A[0]) * k) / n, A[1] + ((B[1] - A[1]) * k) / n]);
+          for (let k = 0; k <= n; k++) {
+            let d = seg * k;
+            if (f && k > 0 && k < n) d = Math.min(seg * (k + f), L);
+            pts.push([A[0] + ((B[0] - A[0]) * d) / L, A[1] + ((B[1] - A[1]) * d) / L]);
+          }
         }
         if (prevExit && !isUnderlay) {
           // walk along the boundary from the last exit to this entry
@@ -2050,7 +2068,69 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
     return out;
   }
 
-  EMB.optimize = { colorChanges, groupByColor };
+  /* Approximate entry/exit points of an object for travel measurement.
+   * Closed shapes (fills, stamps, cross) start and end near ring[0];
+   * open paths (runs, satin, sequins) enter at the start and exit at the end. */
+  function entryPoint(o) {
+    if (o.kind === "satin") {
+      const a = o.railA[0], b = o.railB[0];
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    }
+    const pts = o.pts || o.ring || (o.rings && o.rings[0]) || null;
+    return pts ? pts[0] : [0, 0];
+  }
+  function exitPoint(o) {
+    if (o.kind === "satin") {
+      const a = o.railA[o.railA.length - 1], b = o.railB[o.railB.length - 1];
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    }
+    if (o.kind === "run" || o.kind === "outline" || o.kind === "sequin" || o.kind === "motifrun") {
+      const pts = o.pts || [];
+      return pts.length ? pts[pts.length - 1] : [0, 0];
+    }
+    const pts = o.pts || o.ring || (o.rings && o.rings[0]) || null;
+    return pts ? pts[0] : [0, 0]; // closed shapes sew back to their start
+  }
+
+  function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+
+  /* Total jump/travel distance between consecutive objects. */
+  function totalTravel(objects) {
+    let d = 0;
+    for (let i = 1; i < objects.length; i++) d += dist(exitPoint(objects[i - 1]), entryPoint(objects[i]));
+    return d;
+  }
+
+  /* Greedy nearest-neighbor order inside each color group (Wilcom "closest
+   * point" sequencing): the first object of each color stays fixed, then the
+   * next sewn object is the one whose entry is closest to the current exit.
+   * Colors keep their first-appearance order. */
+  function nearestWithinColor(objects) {
+    const seen = [], groups = {};
+    for (const o of objects) {
+      const c = o.color || "";
+      if (!(c in groups)) { groups[c] = []; seen.push(c); }
+      groups[c].push(o);
+    }
+    const out = [];
+    for (const c of seen) {
+      const g = groups[c].slice();
+      const seq = [g.shift()];
+      while (g.length) {
+        const from = exitPoint(seq[seq.length - 1]);
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i < g.length; i++) {
+          const d = dist(from, entryPoint(g[i]));
+          if (d < bd) { bd = d; bi = i; }
+        }
+        seq.push(g.splice(bi, 1)[0]);
+      }
+      for (const o of seq) out.push(o);
+    }
+    return out;
+  }
+
+  EMB.optimize = { colorChanges, groupByColor, entryPoint, exitPoint, totalTravel, nearestWithinColor };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.optimize;
 })(typeof self !== "undefined" ? self : globalThis);
 
@@ -3388,6 +3468,8 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       seqFix: o.seqFix != null ? o.seqFix : $("seqfix").value,
       smartCorners: o.smartCorners != null ? o.smartCorners : ($("smartcorners") ? $("smartcorners").checked : true),
       shortStitching: o.shortStitching != null ? o.shortStitching : ($("shortstitch") ? $("shortstitch").checked : true),
+      fillOffset: o.fillOffset != null ? o.fillOffset : ($("filloffset") ? parseFloat($("filloffset").value) : 0.5),
+      trimAt: o.trimAt != null ? o.trimAt : ($("trimat") ? num("trimat") : 5.0),
     });
   }
 
@@ -4536,13 +4618,17 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   $("optcolors").addEventListener("click", () => {
     if (state.objects.length < 2) { toast("أضف عنصرين على الأقل"); return; }
     const before = EMB.optimize.colorChanges(state.objects);
-    const grouped = EMB.optimize.groupByColor(state.objects);
+    const travelBefore = EMB.optimize.totalTravel(state.objects);
+    const grouped = EMB.optimize.nearestWithinColor(EMB.optimize.groupByColor(state.objects));
     const after = EMB.optimize.colorChanges(grouped);
-    if (after === before) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
+    const travelAfter = EMB.optimize.totalTravel(grouped);
+    if (after === before && travelAfter >= travelBefore - 0.5) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
     snapshot();
     state.objects = grouped;
     refresh();
-    toast("أُعيد الترتيب: تبديلات اللون " + before + " ← " + after);
+    let msg = "أُعيد الترتيب: تبديلات اللون " + before + " ← " + after;
+    if (travelAfter < travelBefore - 0.5) msg += " · مسار القفزات " + Math.round(travelBefore) + "مم ← " + Math.round(travelAfter) + "مم";
+    toast(msg);
   });
 
   /* Render the pattern to an offscreen canvas (white fabric look) for previews. */
@@ -4887,6 +4973,19 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
   if (/[?&]satinL=1/.test(location.search)) { // screenshot staging: smart-corner satin
     state.objects.push({ kind: "satin", railA: [[-35, 15], [-8, 15], [-8, -15]], railB: [[-35, 22], [1, 22], [1, -15]], color: "#c0392b" });
     state.objects.push({ kind: "satin", railA: [[10, -5], [25, 15], [40, -5]], railB: [[10, -12], [25, 5], [40, -12]], color: "#4a8fe7" });
+    fit();
+  }
+  if (/[?&]traveldemo=1/.test(location.search)) { // screenshot staging: nearest-point sequencing (after optimize)
+    const mk = (x, y) => ({ kind: "fill", ring: [[x, y], [x, y + 14], [x + 14, y + 14], [x + 14, y]], color: "#c0392b", fillAngle: 45, underlay: false, density: 0.7, trimAt: 999 });
+    state.objects.push(mk(-55, 8), mk(45, -18), mk(-48, -20), mk(38, 10));
+    state.objects = EMB.optimize.nearestWithinColor(EMB.optimize.groupByColor(state.objects));
+    $("showstitches").checked = true;
+    fit();
+  }
+  if (/[?&]offsetdemo=1/.test(location.search)) { // screenshot staging: fill offset fraction
+    state.objects.push({ kind: "fill", ring: [[-55, -20], [-55, 20], [-5, 20], [-5, -20]], color: "#c0392b", fillAngle: 0, underlay: false, density: 0.7, stitchLength: 3, fillOffset: 0 });
+    state.objects.push({ kind: "fill", ring: [[5, -20], [5, 20], [55, 20], [55, -20]], color: "#4a8fe7", fillAngle: 0, underlay: false, density: 0.7, stitchLength: 3, fillOffset: 0.5 });
+    $("showstitches").checked = true;
     fit();
   }
   if (/[?&]wedge=1/.test(location.search)) { // screenshot staging: short stitching at narrow fill ends
@@ -5364,6 +5463,49 @@ if (typeof module!=="undefined"&&module.exports) module.exports=EMB.palette;
       const fOff = freq();
       if (fOff > 2) throw new Error("unexpected convergence off: " + fOff);
       $("smartcorners").checked = true;
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("travel-optimize", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      const mk = (x) => ({ kind: "fill", ring: [[x, 0], [x, 10], [x + 10, 10], [x + 10, 0]], color: "#c0392b" });
+      state.objects.push(mk(0), mk(100), mk(10));
+      const before = EMB.optimize.totalTravel(state.objects);
+      $("optcolors").click();
+      const after = EMB.optimize.totalTravel(state.objects);
+      if (!(after < before)) throw new Error("travel not cut: " + before + " -> " + after);
+      if (Math.round(after) !== 100) throw new Error("unexpected travel " + after);
+      if (state.objects[0].ring[0][0] !== 0 || state.objects[1].ring[0][0] !== 10 || state.objects[2].ring[0][0] !== 100)
+        throw new Error("unexpected order");
+      state.objects.length = 0;
+      for (const o of saved) state.objects.push(o);
+      state.dirty = true; buildPattern();
+    });
+    t("fill-offset", () => {
+      const saved = state.objects.slice();
+      state.objects.length = 0;
+      state.objects.push({ kind: "fill", ring: [[-20, -20], [-20, 20], [20, 20], [20, -20]], color: "#c0392b", fillAngle: 0, underlay: false, density: 0.6 });
+      const aligned = () => {
+        const byX = {};
+        let hits = 0;
+        for (const s of state.pattern.stitches) {
+          if (s.cmd !== C.STITCH) continue;
+          const k = Math.round(s.x * 5);
+          if (byX[k] != null && Math.abs(byX[k] - s.y) < 1.0) hits++;
+          byX[k] = s.y;
+        }
+        return hits;
+      };
+      $("filloffset").value = "0";
+      state.dirty = true; buildPattern();
+      const off = aligned();
+      $("filloffset").value = "0.5";
+      state.dirty = true; buildPattern();
+      const on = aligned();
+      if (!(on < 0.35 * off)) throw new Error("alignment not reduced: on=" + on + " off=" + off);
+      $("filloffset").value = "0.5";
       state.objects.length = 0;
       for (const o of saved) state.objects.push(o);
       state.dirty = true; buildPattern();
