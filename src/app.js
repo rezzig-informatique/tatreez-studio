@@ -22,7 +22,7 @@
   const KIND_AR = {
     fill: "تعبئة", outline: "حدود", run: "غرزة مستقيمة", satin: "ساتان",
     fillrows: "تعبئة نص", stitchfile: "ملف غرز", autosatin: "ساتان تلقائي",
-    cross: "تطريز صليبي", applique: "أبليكيه",
+    cross: "تطريز صليبي", applique: "أبليكيه", rawstitches: "غرز خام",
   };
 
   /* ---------- pattern building ---------- */
@@ -35,9 +35,12 @@
       density: o.density != null ? o.density : num("density"),
       stitchLength: o.stitchLength != null ? o.stitchLength : num("stitchlen"),
       fillAngle: o.fillAngle != null ? o.fillAngle : num("fillangle"),
+      fillAngleEnd: o.fillAngleEnd != null ? o.fillAngleEnd : num("fillangleend"),
       pullComp: o.pullComp != null ? o.pullComp : num("pullcomp"),
       underlay: o.underlay != null ? o.underlay : $("underlay").checked,
       motif: o.motif != null ? o.motif : $("motif").value,
+      fillStyle: o.fillStyle != null ? o.fillStyle : $("fillstyle").value,
+      runStyle: o.runStyle != null ? o.runStyle : $("runstyle").value,
       cell: o.cell != null ? o.cell : num("cellsize"),
       appliqueWidth: o.appliqueWidth != null ? o.appliqueWidth : num("appwidth"),
     });
@@ -70,7 +73,7 @@
     const img = c2.getImageData(0, 0, wPx, hPx).data;
     const mask = new Uint8Array(wPx * hPx);
     for (let i = 0; i < wPx * hPx; i++) mask[i] = img[i * 4 + 3] > 100 ? 1 : 0;
-    const rows = EMB.autodigitize.maskFill(mask, wPx, hPx, pxPerMm, op.density, (op.fillAngle * Math.PI) / 180, op.stitchLength);
+    const rows = EMB.autodigitize.maskFill(mask, wPx, hPx, pxPerMm, op.density, (op.fillAngle * Math.PI) / 180, op.stitchLength, op.phase || 0);
     // maskFill rows are centered on the image center; shift back to design coords
     return rows.map((row) => row.map((pt) => [pt[0] + cx, pt[1] + cy]));
   }
@@ -80,7 +83,7 @@
   function objStitches(o) {
     const op = objParams(o);
     let key;
-    try { key = JSON.stringify([o.kind, o.ring, o.holes, o.pts, o.railA, o.railB, o.rows, o.color, op]); }
+    try { key = JSON.stringify([o.kind, o.ring, o.holes, o.pts, o.railA, o.railB, o.rows, o.color, o.blend, o.blendColor, op]); }
     catch (e) { key = null; }
     if (key && o._cache && o._cache.key === key) return o._cache.stitches;
     const tp = M.pattern("tmp");
@@ -99,13 +102,22 @@
       return;
     }
     if (o.kind === "fill") {
+      const blend = !!(o.blend && o.blendColor && o.blendColor !== o.color);
+      const opA = blend ? Object.assign({}, op, { density: op.density * 2 }) : op;
+      const opB = blend ? Object.assign({}, op, { density: op.density * 2, phase: op.density, underlay: false, motif: "none" }) : null;
       if (o.holes && o.holes.length) {
-        const rows = rasterFillRows(o.ring, o.holes, op);
-        for (const row of rows) {
-          M.travel(tp, row[0][0], row[0][1], op.trimAt);
-          for (const q of row) M.stitch(tp, q[0], q[1]);
-        }
-      } else S.emitFill(tp, o.ring, op);
+        const emitRows2 = (rows) => {
+          for (const row of rows) {
+            M.travel(tp, row[0][0], row[0][1], op.trimAt);
+            for (const q of row) M.stitch(tp, q[0], q[1]);
+          }
+        };
+        emitRows2(rasterFillRows(o.ring, o.holes, opA));
+        if (blend) { M.colorChange(tp); emitRows2(rasterFillRows(o.ring, o.holes, opB)); }
+      } else {
+        S.emitFill(tp, o.ring, opA);
+        if (blend) { M.colorChange(tp); S.emitFill(tp, o.ring, opB); }
+      }
     }
     else if (o.kind === "outline") {
       S.emitOutline(tp, o.ring, op);
@@ -116,6 +128,13 @@
     else if (o.kind === "autosatin") EMB.satinauto.emitAutoSatin(tp, o.ring, op);
     else if (o.kind === "cross") S.emitCross(tp, o.ring, op);
     else if (o.kind === "applique") S.emitApplique(tp, o.ring, op);
+    else if (o.kind === "rawstitches") {
+      for (const seg of o.segs) {
+        if (!seg.length) continue;
+        M.travel(tp, seg[0][0], seg[0][1], op.trimAt);
+        for (const q of seg) M.stitch(tp, q[0], q[1]);
+      }
+    }
     else if (o.kind === "fillrows") {
       for (const row of o.rows) {
         M.travel(tp, row[0][0], row[0][1], op.trimAt);
@@ -150,6 +169,13 @@
       for (const o of state.objects) {
         threadFor(o.kind === "stitchfile" ? (o.color || "#888888") : o.color);
         appendCmds(p, objStitches(o));
+        if (o.kind === "fill" && o.blend && o.blendColor && o.blendColor !== o.color) {
+          // the blend pass switched threads inside the object; keep the tracker honest
+          const [r2, g2, b2] = hexToRgb(o.blendColor);
+          let idx = p.threads.findIndex((t) => t.r === r2 && t.g === g2 && t.b === b2);
+          if (idx < 0) idx = M.addThread(p, r2, g2, b2, o.blendColor);
+          curThread = idx;
+        }
       }
       M.end(p);
       state.pattern = p;
@@ -177,6 +203,7 @@
     const max = p.stitches.length;
     $("simprogress").max = Math.max(1, max);
     if (state.sim.idx === Infinity) $("simprogress").value = max;
+    $("health").innerHTML = healthHtml();
   }
 
   /* ---------- rendering ---------- */
@@ -221,15 +248,37 @@
       for (let x = cx % step; x < cv.width; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, cv.height); ctx.stroke(); }
       for (let y = cy % step; y < cv.height; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cv.width, y); ctx.stroke(); }
     }
-    // hoop 100x100
-    const a = toScreen(-50, -50), b = toScreen(50, 50);
-    ctx.strokeStyle = "#3a4a5e";
+    // hoop (selectable size) + overflow warning
+    const hw = (state.hoop ? state.hoop.w : 100) / 2, hh = (state.hoop ? state.hoop.h : 100) / 2;
+    const a = toScreen(-hw, -hh), b = toScreen(hw, hh);
+    const over = state.pattern && (() => { const bb = M.bounds(state.pattern); return bb[0] < -hw || bb[2] > hw || bb[1] < -hh || bb[3] > hh; })();
+    ctx.strokeStyle = over ? "#c05a3a" : "#3a4a5e";
     ctx.setLineDash([6, 4]);
     ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
     ctx.setLineDash([]);
-    ctx.fillStyle = "#3a4a5e";
+    ctx.fillStyle = over ? "#c05a3a" : "#3a4a5e";
     ctx.font = (11 * dpr) + "px sans-serif";
-    ctx.fillText("١٠٠×١٠٠", a[0] + 4 * dpr, a[1] + 13 * dpr);
+    ctx.fillText(state.hoop ? state.hoop.name : "100×100", a[0] + 4 * dpr, a[1] + 13 * dpr);
+    // rulers (mm) along bottom and left edges
+    const stepMm = state.view.scale * dpr >= 6 ? 10 : state.view.scale * dpr >= 2.4 ? 50 : 100;
+    if (state.view.scale * dpr >= 1.2) {
+      ctx.strokeStyle = "#2c3a4a"; ctx.fillStyle = "#4a5c72";
+      ctx.font = (9 * dpr) + "px sans-serif";
+      const mmAtPx = (px, py) => [(px - cv.width / 2) / dpr / state.view.scale - state.view.ox / state.view.scale,
+                                  -((py - cv.height / 2) / dpr / state.view.scale - state.view.oy / state.view.scale)];
+      const mmL = mmAtPx(0, 0)[0], mmR = mmAtPx(cv.width, 0)[0];
+      const mmT = mmAtPx(0, 0)[1], mmB = mmAtPx(0, cv.height)[1];
+      for (let x = Math.ceil(mmL / stepMm) * stepMm; x <= mmR; x += stepMm) {
+        const sxp = toScreen(x, 0)[0];
+        ctx.beginPath(); ctx.moveTo(sxp, cv.height); ctx.lineTo(sxp, cv.height - 6 * dpr); ctx.stroke();
+        ctx.fillText(String(x), sxp + 2 * dpr, cv.height - 8 * dpr);
+      }
+      for (let y = Math.ceil(mmB / stepMm) * stepMm; y <= mmT; y += stepMm) {
+        const syp = toScreen(0, y)[1];
+        ctx.beginPath(); ctx.moveTo(0, syp); ctx.lineTo(6 * dpr, syp); ctx.stroke();
+        ctx.fillText(String(y), 8 * dpr, syp - 2 * dpr);
+      }
+    }
   }
 
   function drawStitches(p) {
@@ -290,6 +339,11 @@
       }
       else if (o.kind === "autosatin") poly(o.ring, true);
       else if (o.kind === "run") poly(o.pts, false);
+      else if (o.kind === "rawstitches") {
+        ctx.lineWidth = 1;
+        for (const seg of o.segs) poly(seg, false);
+        ctx.lineWidth = i === state.selected ? 3 : 1.5;
+      }
       else if (o.kind === "satin") { poly(o.railA, false); poly(o.railB, false); }
       else if (o.kind === "fillrows") {
         ctx.lineWidth = 1;
@@ -326,15 +380,19 @@
     }
   }
 
-  /* ---------- interaction ---------- */
+  /* ---------- interaction (pointer events: mouse + touch + pinch) ---------- */
   let panning = null;
   let dragVtx = null; // {part, idx} vertex being dragged in edit mode
-  cv.addEventListener("mousedown", (e) => {
+  const pointers = new Map(); // active pointerId -> {x,y}
+  let pinch = null; // {d, scale, cx, cy, ox, oy}
+  let lastTap = { t: 0, x: 0, y: 0 };
+  let lastTouchDbl = 0; // guard so a touch double-tap isn't also handled by dblclick
+
+  function toolDown(pt, e) {
     if (state.tool === "pan") { panning = { x: e.clientX, y: e.clientY, ox: state.view.ox, oy: state.view.oy }; return; }
     if (state.tool === "zoom") { state.view.scale = Math.min(60, state.view.scale * 1.25); draw(); return; }
-    const pt = toMm(e.clientX, e.clientY);
     if (["run", "fill", "satin", "cross", "applique"].includes(state.tool)) {
-      state.draft.push(pt);
+      state.draft.push(snapPt(pt));
       draw();
     } else if (state.tool === "select") {
       selectAt(pt);
@@ -345,11 +403,36 @@
       else selectAt(pt);
       draw();
     }
+  }
+  cv.addEventListener("pointerdown", (e) => {
+    if (cv.setPointerCapture) try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [p1, p2] = [...pointers.values()];
+      pinch = { d: Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y)), scale: state.view.scale,
+                cx: (p1.x + p2.x) / 2, cy: (p1.y + p2.y) / 2, ox: state.view.ox, oy: state.view.oy };
+      panning = null; dragVtx = null;
+      return;
+    }
+    if (pointers.size > 1) return;
+    if (e.pointerType === "touch") {
+      const now = performance.now();
+      if (now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 28) {
+        lastTap = { t: 0, x: 0, y: 0 };
+        lastTouchDbl = now;
+        pointers.delete(e.pointerId);
+        if (state.tool === "edit") insertVertexAt(toMm(e.clientX, e.clientY));
+        else finishDraft();
+        return;
+      }
+      lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
+    toolDown(toMm(e.clientX, e.clientY), e);
   });
   function findVertex(pt) {
     const o = state.objects[state.selected];
     if (!o) return null;
-    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.pts ? [o.pts] : [];
+    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.segs ? o.segs : o.pts ? [o.pts] : [];
     let best = null, bd = Math.max(1.2, 8 / state.view.scale); // mm tolerance
     for (const part of parts) {
       for (let i = 0; i < part.length; i++) {
@@ -359,7 +442,18 @@
     }
     return best;
   }
-  window.addEventListener("mousemove", (e) => {
+  window.addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const dpr = window.devicePixelRatio || 1;
+      const [p1, p2] = [...pointers.values()];
+      const d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (d > 0) state.view.scale = Math.max(0.5, Math.min(60, pinch.scale * d / pinch.d));
+      state.view.ox = pinch.ox + ((p1.x + p2.x) / 2 - pinch.cx) / dpr;
+      state.view.oy = pinch.oy + ((p1.y + p2.y) / 2 - pinch.cy) / dpr;
+      draw();
+      return;
+    }
     if (panning) {
       const dpr = window.devicePixelRatio || 1;
       state.view.ox = panning.ox + (e.clientX - panning.x) / dpr;
@@ -372,8 +466,15 @@
       draw();
     }
   });
-  window.addEventListener("mouseup", () => { panning = null; dragVtx = null; });
+  function pointerEnd(e) {
+    pointers.delete(e.pointerId);
+    if (pinch && pointers.size < 2) pinch = null;
+    panning = null; dragVtx = null;
+  }
+  window.addEventListener("pointerup", pointerEnd);
+  window.addEventListener("pointercancel", pointerEnd);
   cv.addEventListener("dblclick", (e) => {
+    if (performance.now() - lastTouchDbl < 500) return; // already handled as touch double-tap
     if (state.tool === "edit") { insertVertexAt(toMm(e.clientX, e.clientY)); return; }
     finishDraft();
   });
@@ -386,7 +487,7 @@
   function insertVertexAt(pt) {
     const o = state.objects[state.selected];
     if (!o) return;
-    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.pts ? [o.pts] : [];
+    const parts = o.ring ? [o.ring].concat(o.holes || []) : o.railA ? [o.railA, o.railB] : o.segs ? o.segs : o.pts ? [o.pts] : [];
     const tol = Math.max(1.5, 10 / state.view.scale);
     let best = null, bd = tol;
     for (const part of parts) {
@@ -414,7 +515,7 @@
   function deleteVertexNear() {
     const o = state.objects[state.selected];
     if (!o || !state.lastEditPt) return;
-    const minLen = (part) => (o.railA ? 2 : o.pts && !o.ring ? 2 : 3);
+    const minLen = (part) => (o.railA || o.segs ? 2 : o.pts && !o.ring ? 2 : 3);
     const v = findVertex(state.lastEditPt);
     if (!v) return;
     if (v.part.length <= minLen(v.part)) { toast("لا يمكن حذف المزيد — الشكل يحتاج " + minLen(v.part) + " نقاط على الأقل"); return; }
@@ -470,7 +571,7 @@
     let best = -1, bd = 3; // mm tolerance
     for (let i = 0; i < state.objects.length; i++) {
       const o = state.objects[i];
-      const pts = o.ring || o.pts || o.railA || (o.rows && o.rows[0]) || [];
+      const pts = o.ring || o.pts || o.railA || (o.segs && o.segs[0]) || (o.rows && o.rows[0]) || [];
       for (const q of pts) {
         const d = Math.hypot(q[0] - pt[0], q[1] - pt[1]);
         if (d < bd) { bd = d; best = i; }
@@ -553,9 +654,14 @@
     if (o.density != null) $("density").value = o.density;
     if (o.stitchLength != null) $("stitchlen").value = o.stitchLength;
     if (o.fillAngle != null) $("fillangle").value = o.fillAngle;
+    if (o.fillAngleEnd != null) $("fillangleend").value = o.fillAngleEnd;
     if (o.pullComp != null) $("pullcomp").value = o.pullComp;
     if (o.underlay != null) $("underlay").checked = o.underlay;
     if (o.motif != null) $("motif").value = o.motif;
+    if (o.runStyle != null) $("runstyle").value = o.runStyle;
+    if (o.fillStyle != null) $("fillstyle").value = o.fillStyle;
+    $("blendon").checked = !!o.blend;
+    if (o.blendColor) $("blendcolor").value = o.blendColor;
     syncParamLabels();
   }
 
@@ -563,10 +669,11 @@
     $("densval").textContent = num("density");
     $("slenval").textContent = num("stitchlen");
     $("angval").textContent = num("fillangle");
+    $("angendval").textContent = num("fillangleend");
     $("pcval").textContent = num("pullcomp");
   }
 
-  ["density", "stitchlen", "fillangle", "pullcomp", "underlay", "motif"].forEach((id) => {
+  ["density", "stitchlen", "fillangle", "fillangleend", "pullcomp", "underlay", "motif", "runstyle", "fillstyle"].forEach((id) => {
     $(id).addEventListener("input", () => {
       syncParamLabels();
       const o = state.objects[state.selected];
@@ -574,9 +681,24 @@
         o.density = num("density");
         o.stitchLength = num("stitchlen");
         o.fillAngle = num("fillangle");
+        o.fillAngleEnd = num("fillangleend");
         o.pullComp = num("pullcomp");
         o.underlay = $("underlay").checked;
         o.motif = $("motif").value;
+        o.runStyle = $("runstyle").value;
+        o.fillStyle = $("fillstyle").value;
+        o._cache = null;
+      }
+      state.dirty = true;
+      draw();
+    });
+  });
+  ["blendon", "blendcolor"].forEach((id) => {
+    $(id).addEventListener("input", () => {
+      const o = state.objects[state.selected];
+      if (o) {
+        o.blend = $("blendon").checked;
+        o.blendColor = $("blendcolor").value;
         o._cache = null;
       }
       state.dirty = true;
@@ -604,7 +726,7 @@
     lastSnap = now;
     snapshot();
   }
-  ["density", "stitchlen", "fillangle", "pullcomp", "motif", "underlay", "cellsize", "appwidth", "curcolor"].forEach((id) => {
+  ["density", "stitchlen", "fillangle", "fillangleend", "pullcomp", "motif", "runstyle", "fillstyle", "underlay", "cellsize", "appwidth", "curcolor"].forEach((id) => {
     $(id).addEventListener("focus", snapshotPre);
     $(id).addEventListener("pointerdown", snapshotPre);
   });
@@ -639,6 +761,16 @@
       refresh();
     } catch (e) { toast("تعذّرت الإعادة"); }
   }
+  /* header/tool buttons (touch-friendly equivalents of keyboard shortcuts) */
+  $("undobtn").addEventListener("click", undo);
+  $("redobtn").addEventListener("click", redo);
+  $("finishbtn").addEventListener("click", () => { finishDraft(); });
+  $("delvtxbtn").addEventListener("click", () => {
+    if (state.tool !== "edit") { toast("فعّل أداة «تحرير النقاط» ثم المس بجانب النقطة"); return; }
+    if (!state.lastEditPt) { toast("المس بجانب النقطة التي تريد حذفها أولًا"); return; }
+    deleteVertexNear();
+  });
+  $("sidebtn").addEventListener("click", () => $("side").classList.toggle("open"));
   function autosave() {
     clearTimeout(autosave.t);
     autosave.t = setTimeout(() => {
@@ -692,11 +824,14 @@
 
   $("analyze").addEventListener("click", () => {
     if (!state.img) return;
+    const photoMode = $("imgphoto").checked;
+    if (photoMode && (!$("imgcolors").value || num("imgcolors") < 5)) $("imgcolors").value = "8";
     const regions = EMB.autodigitize.analyze(
       state.img.data, state.img.w, state.img.h,
       Math.max(10, num("imgwidth") || 80),
       Math.max(1, Math.min(12, num("imgcolors") || 4)),
-      $("imgskipbg").checked
+      $("imgskipbg").checked,
+      { photo: photoMode }
     );
     state.regions = regions;
     const el = $("regions");
@@ -709,14 +844,15 @@
       sw.className = "sw"; sw.style.cssText = "width:16px;height:16px;border-radius:4px;display:inline-block;background:rgb(" + r.color.join(",") + ")";
       const sel = document.createElement("select");
       sel.innerHTML = '<option value="fill">تعبئة</option><option value="autosatin">ساتان تلقائي (رفيع)</option><option value="outline">حدود فقط</option><option value="none">تجاهل</option>';
-      sel.value = r.thin ? "autosatin" : "fill";
+      sel.value = ($("imgphoto").checked) ? "fill" : (r.thin ? "autosatin" : "fill");
       const info = document.createElement("span");
       info.textContent = r.areaMm2.toFixed(0) + " مم²" + (r.holes && r.holes.length ? " · " + r.holes.length + " ثقب" : "") + " · زاوية " + r.suggestedFillAngle.toFixed(0) + "°";
       d.appendChild(sw); d.appendChild(sel); d.appendChild(info);
       el.appendChild(d);
     });
     $("addregions").classList.remove("hidden");
-    toast("وُجدت " + regions.length + " منطقة — راجع الأنواع ثم «أضف المناطق»");
+    toast("وُجدت " + regions.length + " منطقة — راجع الأنواع ثم «أضف المناطق»" +
+      ($("imgphoto").checked ? " · PhotoStitch: مرتّبة فاتح→غامق، كلها تعبئة" : ""));
   });
 
   $("addregions").addEventListener("click", () => {
@@ -785,6 +921,313 @@
     } catch (err) { toast("تعذر توليد النص: " + err.message); }
   });
 
+  /* ---------- stamps (shape library) ---------- */
+  Object.keys(EMB.stamps.SHAPES).forEach((k) => {
+    const op3 = document.createElement("option");
+    op3.value = k; op3.textContent = EMB.stamps.SHAPES[k].ar;
+    $("stampsel").appendChild(op3);
+  });
+  $("stampadd").addEventListener("click", () => {
+    try {
+      const ring = EMB.stamps.ring($("stampsel").value, num("stampsize") || 35);
+      const kind = $("stampkind").value;
+      const o = { kind: kind === "contour" ? "fill" : kind, ring, color: $("curcolor").value };
+      if (kind === "contour") o.fillStyle = "contour";
+      if (kind === "autosatin") o.density = 0.35;
+      snapshot();
+      state.objects.push(o);
+      state.selected = state.objects.length - 1;
+      refresh();
+      const n = objStitches(o).filter((s) => s.cmd === C.STITCH).length;
+      if (n === 0) {
+        toast("⚠ الشكل أعرض من قدرة الساتان (~١٠ مم) — غيّر الأسلوب إلى تعبئة أو صغّر الحجم");
+      } else {
+        toast("أُضيف الشكل — عدّل إعداداته من لوحة الغرز");
+      }
+    } catch (err) { toast("تعذر توليد الشكل: " + err.message); }
+  });
+
+  /* ---------- hoop + health panel ---------- */
+  S.HOOPS.forEach((h, i2) => {
+    const op2 = document.createElement("option");
+    op2.value = i2; op2.textContent = h.name + " مم";
+    $("hoopsel").appendChild(op2);
+  });
+  state.hoop = S.HOOPS[0];
+  $("hoopsel").addEventListener("change", () => { state.hoop = S.HOOPS[$("hoopsel").value | 0]; draw(); updateStats(); });
+  $("machspeed").addEventListener("change", updateStats);
+
+  function healthHtml() {
+    const p = state.pattern;
+    if (!p || !p.stitches.length) return "";
+    const a = S.analyzePattern(p, parseInt($("machspeed").value, 10) || 600);
+    const mm = Math.floor(a.seconds / 60), ss = a.seconds % 60;
+    const rows = [
+      "الغرز: " + a.stitches,
+      "طول الغرزة: وسط " + a.avgLen.toFixed(2) + " · أقصر " + a.minLen.toFixed(2) + " · أطول " + a.maxLen.toFixed(2) + " مم",
+      "قفزات: " + a.jumps + " · قصّات: " + a.trims + " · تبديلات لون: " + a.changes + (a.stops ? " · توقفات: " + a.stops : ""),
+      "الزمن التقديري عند " + ($("machspeed").value) + " غ/د: " + mm + " د " + ss + " ث",
+    ];
+    const warn = [];
+    if (a.maxLen > 12) warn.push("⚠ توجد غرز أطول من ١٢ مم — خطر شدّ الخيط؛ قسّمها أو زد الكثافة");
+    if (a.shortCount > Math.max(20, a.stitches * 0.03)) warn.push("⚠ غرز قصيرة جدًا كثيرة (" + a.shortCount + ") — قد تثقب القماش أو تكسر الإبرة؛ زد الكثافة أو بسّط الشكل");
+    const b = M.bounds(p), hw = state.hoop.w / 2, hh = state.hoop.h / 2;
+    if (b[0] < -hw || b[2] > hw || b[1] < -hh || b[3] > hh) warn.push("⚠ التصميم يتجاوز الطوق المحدد (" + state.hoop.name + " مم)");
+    if (a.changes > 8) warn.push("⚠ تبديلات لون كثيرة (" + a.changes + ") — فكّر بدمج عناصر نفس اللون");
+    return rows.join("<br>") + (warn.length ? '<br><span style="color:#e8a03f">' + warn.join("<br>") + "</span>" : "");
+  }
+
+  /* ---------- explode to raw stitches ---------- */
+  $("explode").addEventListener("click", () => {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return; }
+    if (o.kind === "rawstitches" || o.kind === "stitchfile") { toast("هذا العنصر غرز بالفعل"); return; }
+    snapshot();
+    const cmds = objStitches(o);
+    const segs = [];
+    let cur = null;
+    for (const s of cmds) {
+      if (s.cmd === C.STITCH) {
+        if (!cur) { cur = []; segs.push(cur); }
+        cur.push([s.x, s.y]);
+      } else if (s.cmd === C.JUMP || s.cmd === C.TRIM || s.cmd === C.COLOR_CHANGE || s.cmd === C.STOP) {
+        cur = null;
+        if (s.cmd === C.JUMP && s.x != null) { cur = [[s.x, s.y]]; segs.push(cur); }
+      }
+    }
+    const nPts = segs.reduce((a2, sg) => a2 + sg.length, 0);
+    state.objects[state.selected] = { kind: "rawstitches", segs, color: o.color };
+    refresh();
+    toast("حُوّل إلى " + nPts + " نقطة غرزة في " + segs.length + " مقطع — عدّلها بأداة تحرير النقاط", 5000);
+  });
+
+  /* ---------- batch export ---------- */
+  $("exp-all").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const fmts = ["dst", "pes", "pes6", "jef", "exp", "vp3", "xxx"];
+    const lines = [];
+    for (const f of fmts) lines.push(exportFmt(f, true));
+    $("verify").innerHTML = lines.join("<br>");
+    toast("صُدّرت " + fmts.length + " ملفات — تحقق من تنزيلات المتصفح", 5000);
+  });
+
+  /* ---------- design transforms (selected object) ---------- */
+  function pointLists(o) {
+    const lists = [];
+    if (o.ring) lists.push(o.ring);
+    (o.holes || []).forEach((h) => lists.push(h));
+    if (o.pts) lists.push(o.pts);
+    if (o.railA) { lists.push(o.railA); lists.push(o.railB); }
+    (o.rows || []).forEach((r) => lists.push(r));
+    (o.segs || []).forEach((sg) => lists.push(sg));
+    return lists;
+  }
+  function xformSelected(f) {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return null; }
+    snapshot();
+    if (o.kind === "stitchfile") {
+      for (const s of o.pattern.stitches) { if (s.x != null) { const q = f([s.x, s.y]); s.x = q[0]; s.y = q[1]; } }
+    } else {
+      for (const L of pointLists(o)) for (let i = 0; i < L.length; i++) L[i] = f(L[i]);
+    }
+    refresh();
+    return o;
+  }
+  function objBounds(o) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const eat = (p) => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); };
+    if (o.kind === "stitchfile") { for (const s of o.pattern.stitches) if (s.x != null) eat([s.x, s.y]); }
+    else for (const L of pointLists(o)) for (const p of L) eat(p);
+    return x0 === Infinity ? null : [x0, y0, x1, y1];
+  }
+  $("xscale").addEventListener("click", () => {
+    const k = (parseFloat($("scalepct").value) || 100) / 100;
+    if (k <= 0.05 || k > 10) { toast("نسبة غير معقولة"); return; }
+    const o = xformSelected((p) => [p[0] * k, p[1] * k]);
+    if (!o) return;
+    if ((o.kind === "rawstitches" || o.kind === "stitchfile") && Math.abs(k - 1) > 0.08)
+      toast("تنبيه: غرز خام/ملف غرز — الكثافة تغيّرت مع التكبير؛ الأفضل تكبير العناصر القابلة للإعداد قبل التحويل", 5000);
+    else toast("كُبّر العنصر " + Math.round(k * 100) + "%");
+  });
+  $("xrot").addEventListener("click", () => {
+    const deg = parseFloat($("rotdeg").value) || 0;
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+    xformSelected((p) => {
+      const dx = p[0] - cx, dy = p[1] - cy;
+      return [cx + dx * ca - dy * sa, cy + dx * sa + dy * ca];
+    });
+    toast("دُوّر العنصر " + deg + "°");
+  });
+  $("xmirrorh").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cx = (b[0] + b[2]) / 2;
+    xformSelected((p) => [2 * cx - p[0], p[1]]);
+    toast("عُكس العنصر أفقيًا");
+  });
+  $("xmirrorv").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const cy = (b[1] + b[3]) / 2;
+    xformSelected((p) => [p[0], 2 * cy - p[1]]);
+    toast("عُكس العنصر عموديًا");
+  });
+  $("xcenter").addEventListener("click", () => {
+    const o0 = state.objects[state.selected];
+    if (!o0) { toast("حدّد عنصرًا أولًا"); return; }
+    const b = objBounds(o0); if (!b) return;
+    const dx = -(b[0] + b[2]) / 2, dy = -(b[1] + b[3]) / 2;
+    xformSelected((p) => [p[0] + dx, p[1] + dy]);
+    toast("وُسّط العنصر في الطوق");
+  });
+  $("echobtn").addEventListener("click", () => {
+    const o = state.objects[state.selected];
+    if (!o) { toast("حدّد عنصرًا أولًا"); return; }
+    if (!o.ring) { toast("الأطياف تعمل على العناصر ذات المحيط (تعبئة/حدود/ساتان تلقائي/صليبي/أبليكيه)"); return; }
+    const n = Math.max(1, Math.min(12, $("echocount").value | 0));
+    const sp = Math.max(0.5, num("echospace") || 2);
+    const g = EMB.geom;
+    snapshot();
+    let added = 0;
+    for (let i = 1; i <= n; i++) {
+      const off = g.offsetRing(o.ring, i * sp, true);
+      if (off.length < 3 || !(Math.abs(g.polygonArea(off)) > Math.abs(g.polygonArea(o.ring)))) continue;
+      state.objects.push({ kind: "outline", ring: off, color: o.color || $("curcolor").value });
+      added++;
+    }
+    refresh();
+    toast(added ? "أُضيفت " + added + " أطياف حول العنصر — تُخاط بعده بالترتيب" : "تعذر توليد الأطياف لهذا الشكل");
+  });
+  $("basting").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    const b = M.bounds(p), m2 = 3;
+    snapshot();
+    state.objects.push({
+      kind: "run",
+      pts: [[b[0] - m2, b[1] - m2], [b[2] + m2, b[1] - m2], [b[2] + m2, b[3] + m2], [b[0] - m2, b[3] + m2], [b[0] - m2, b[1] - m2]],
+      color: "#7f8c9b", stitchLength: 5,
+    });
+    state.selected = state.objects.length - 1;
+    refresh();
+    toast("أُضيف إطار تثبيت بغرز ٥ مم — يُخاط أولًا إن بقي أول العناصر، انقله بالترتيب ▲▼");
+  });
+  // styled file pickers: show chosen name
+  ["imgfile", "svgfile", "desfile"].forEach((id) => {
+    const inp = $(id), nm = $(id + "-name");
+    if (inp && nm) inp.addEventListener("change", () => { nm.textContent = inp.files[0] ? inp.files[0].name : ""; });
+  });
+
+  /* ---------- color-change optimizer + PNG preview + snap ---------- */
+  $("optcolors").addEventListener("click", () => {
+    if (state.objects.length < 2) { toast("أضف عنصرين على الأقل"); return; }
+    const before = EMB.optimize.colorChanges(state.objects);
+    const grouped = EMB.optimize.groupByColor(state.objects);
+    const after = EMB.optimize.colorChanges(grouped);
+    if (after === before) { toast("الترتيب الحالي مثالي بالفعل (" + before + " تبديل لون)"); return; }
+    snapshot();
+    state.objects = grouped;
+    refresh();
+    toast("أُعيد الترتيب: تبديلات اللون " + before + " ← " + after);
+  });
+
+  /* Render the pattern to an offscreen canvas (white fabric look) for previews. */
+  function renderPreview(p, W, H) {
+    const cv2 = document.createElement("canvas");
+    cv2.width = W; cv2.height = H;
+    const c2 = cv2.getContext("2d");
+    c2.fillStyle = "#f4f1ea"; c2.fillRect(0, 0, W, H);
+    const b = M.bounds(p);
+    const dw = Math.max(1e-6, b[2] - b[0]), dh = Math.max(1e-6, b[3] - b[1]);
+    const scale = Math.min((W - 60) / dw, (H - 60) / dh);
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const P = (x, y) => [W / 2 + (x - cx) * scale, H / 2 - (y - cy) * scale];
+    let ti = 0, prev = null;
+    c2.lineWidth = Math.max(0.7, scale * 0.16);
+    c2.lineCap = "round";
+    for (const s of p.stitches) {
+      if (s.cmd === C.COLOR_CHANGE) { ti = Math.min(ti + 1, p.threads.length - 1); prev = null; continue; }
+      if (s.cmd === C.TRIM || s.cmd === C.STOP) { prev = null; continue; }
+      if (s.cmd === C.END) break;
+      if (s.cmd === C.JUMP) { prev = null; continue; }
+      const t = p.threads[ti] || { r: 40, g: 40, b: 40 };
+      const q = P(s.x, s.y);
+      if (prev) {
+        c2.strokeStyle = "rgb(" + t.r + "," + t.g + "," + t.b + ")";
+        c2.beginPath(); c2.moveTo(prev[0], prev[1]); c2.lineTo(q[0], q[1]); c2.stroke();
+      }
+      prev = q;
+    }
+    return cv2;
+  }
+  $("exppng").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    const cv2 = renderPreview(p, 1200, 1200);
+    cv2.toBlob((blob) => {
+      const a2 = document.createElement("a");
+      a2.href = URL.createObjectURL(blob);
+      a2.download = "tatreez-preview.png";
+      a2.click();
+      setTimeout(() => URL.revokeObjectURL(a2.href), 4000);
+      toast("صُدّرت معاينة PNG — أرسلها لزبونك قبل الخياطة");
+    }, "image/png");
+  });
+
+  function snapPt(pt) {
+    if (!$("snapgrid") || !$("snapgrid").checked) return pt;
+    return [Math.round(pt[0]), Math.round(pt[1])];
+  }
+
+  /* ---------- production worksheet (print / PDF) ---------- */
+  function fillWorksheet(p) {
+    const a = S.analyzePattern(p, parseInt($("machspeed").value, 10) || 600);
+    const b = M.bounds(p);
+    const name = ($("projname") && $("projname").value) || "Tatreez";
+    $("wmeta").textContent = "المشروع: " + name + " · التاريخ: " + new Date().toLocaleString("ar-DZ") +
+      " · الطوق: " + state.hoop.name + " مم";
+    $("wimg").src = renderPreview(p, 800, 800).toDataURL("image/png");
+    const mm2 = Math.floor(a.seconds / 60), ss = a.seconds % 60;
+    const rows = [
+      ["الغرز", a.stitches], ["الألوان", p.threads.length],
+      ["المقاس", (b[2] - b[0]).toFixed(1) + "×" + (b[3] - b[1]).toFixed(1) + " مم"],
+      ["قفزات / قصّات", a.jumps + " / " + a.trims],
+      ["تبديلات لون / توقفات", a.changes + " / " + a.stops],
+      ["الزمن التقديري عند " + $("machspeed").value + " غ/د", mm2 + " د " + ss + " ث"],
+    ];
+    $("wstats").innerHTML = rows.map((r) => "<tr><th>" + r[0] + "</th><td>" + r[1] + "</td></tr>").join("");
+    // stitch count per thread (in sew order)
+    const counts = [];
+    let ti = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.COLOR_CHANGE) ti = Math.min(ti + 1, p.threads.length - 1);
+      else if (s.cmd === C.STITCH) counts[ti] = (counts[ti] || 0) + 1;
+      else if (s.cmd === C.END) break;
+    }
+    $("wcolors").innerHTML = p.threads.map((t, i) => {
+      const hex = t.hex || ("#" + [t.r, t.g, t.b].map((v) => ("0" + (v | 0).toString(16)).slice(-2)).join(""));
+      return "<tr><td>" + (i + 1) + "</td><td><span class='wsw' style='background:" + hex + "'></span><span dir='ltr'>" + hex + "</span></td><td>" +
+        (counts[i] || 0) + " غرزة</td></tr>";
+    }).join("");
+  }
+  $("worksheetbtn").addEventListener("click", () => {
+    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+    const p = state.dirty ? buildPattern() : state.pattern;
+    if (!p) return;
+    fillWorksheet(p);
+    toast("تُفتح نافذة الطباعة — اختر الطابعة أو «حفظ PDF»", 4000);
+    setTimeout(() => window.print(), 300);
+  });
+
   /* ---------- design file import ---------- */
   $("desfile").addEventListener("change", (e) => {
     const f = e.target.files[0];
@@ -812,8 +1255,8 @@
   });
 
   /* ---------- export with verify-by-reread ---------- */
-  function exportFmt(fmt) {
-    if (!state.objects.length) { toast("المشروع فارغ"); return; }
+  function exportFmt(fmt, quiet) {
+    if (!state.objects.length) { toast("المشروع فارغ"); return ""; }
     const p = buildPattern();
     let bytes, reader, ext;
     if (fmt === "dst") { bytes = EMB.dst.write(p); reader = EMB.dst.read; ext = "dst"; }
@@ -832,10 +1275,13 @@
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    $("verify").textContent = ok
+    const line = ok
       ? "✔ " + ext.toUpperCase() + ": كُتب وأُعيدت قراءته — " + M.countStitches(back) + " غرزة مطابقة، " + back.threads.length + " لون. (لم يُجرَّب على آلة حقيقية بعد)"
       : "⚠ " + ext.toUpperCase() + ": عدد الغرز بعد إعادة القراءة " + M.countStitches(back) + " ≠ " + M.countStitches(p);
+    if (quiet) return line;
+    $("verify").textContent = line;
     toast(ok ? "✔ صُدّر " + name + " وتحققنا منه بإعادة القراءة" : "⚠ صُدّر الملف لكن التحقق اختلف");
+    return line;
   }
   ["dst", "pes", "pes6", "jef", "exp", "vp3", "xxx"].forEach((f) => $("exp-" + f).addEventListener("click", () => exportFmt(f)));
 
@@ -1009,6 +1455,68 @@
   const demoMode = /[?&]demo=1/.test(location.search);
   if (demoMode) demo();
   else restoreAutosave();
+  if (/[?&]sim=1/.test(location.search)) { $("showstitches").checked = true; } // screenshot staging
+  if (/[?&]shapes=1/.test(location.search)) { $("showstitches").checked = false; } // screenshot staging
+  if (/[?&]spiral=1/.test(location.search)) { // screenshot staging: spiral fill
+    const ring = EMB.stamps.ring("flower", 55);
+    state.objects.push({ kind: "fill", ring, color: "#c0392b", fillStyle: "spiral", density: 1.0 });
+    refresh();
+  }
+  if (/[?&]radial=1/.test(location.search)) { // screenshot staging: radial fill
+    const ring = EMB.stamps.ring("flower", 55);
+    state.objects.push({ kind: "fill", ring, color: "#d4a017", fillStyle: "radial", density: 0.7 });
+    refresh();
+  }
+  if (/[?&]gradient=1/.test(location.search)) { // screenshot staging: gradient fill
+    const ring = EMB.stamps.ring("drop", 45);
+    state.objects.push({ kind: "fill", ring, color: "#b03a5b", fillStyle: "gradient", fillAngle: 0, fillAngleEnd: 170, density: 0.7 });
+    refresh();
+  }
+  if (/[?&]echo=1/.test(location.search)) { // screenshot staging: echo outlines
+    const ring = EMB.stamps.ring("heart", 30);
+    state.objects.push({ kind: "fill", ring, color: "#c0392b" });
+    state.selected = 0;
+    $("echocount").value = 4; $("echospace").value = 2.5;
+    $("echobtn").click();
+  }
+  if (/[?&]stamps=1/.test(location.search)) { // screenshot staging: stamp library
+    const names = Object.keys(EMB.stamps.SHAPES);
+    names.forEach((nm, i2) => {
+      const ring = EMB.stamps.ring(nm, 26);
+      const cx = -40 + (i2 % 3) * 40, cy = 18 - Math.floor(i2 / 3) * 40;
+      const moved = ring.map((pt) => [pt[0] + cx, pt[1] + cy]);
+      const kind = ["fill", "contour", "autosatin", "fill", "contour", "outline"][i2];
+      const o = { kind: kind === "contour" ? "fill" : kind, ring: moved, color: ["#c0392b", "#8e44ad", "#2fa36b", "#e7b91c", "#4a8fe7", "#e67e22"][i2] };
+      if (kind === "contour") o.fillStyle = "contour";
+      if (kind === "autosatin") o.density = 0.35;
+      state.objects.push(o);
+    });
+    refresh();
+  }
+  if (/[?&]contour=1/.test(location.search)) { // screenshot staging: contour fill
+    const star = [];
+    for (let i = 0; i < 20; i++) {
+      const a = (Math.PI * 2 * i) / 20 - Math.PI / 2, r = i % 2 ? 16 : 38;
+      star.push([r * Math.cos(a), r * Math.sin(a)]);
+    }
+    state.objects.push({ kind: "fill", ring: star, color: "#8e44ad", fillStyle: "contour", density: 1.1 });
+    refresh();
+  }
+  if (/[?&]motifrun=1/.test(location.search)) { // screenshot staging: motif runs
+    const styles = ["wave", "scallop", "diamond", "rope"];
+    styles.forEach((mf, i2) => {
+      const y = 20 - i2 * 14;
+      state.objects.push({ kind: "run", pts: [[-45, y], [-15, y + 6], [15, y - 6], [45, y]], color: ["#c0392b", "#2fa36b", "#4a8fe7", "#e7b91c"][i2], motif: mf, stitchLength: 3 });
+    });
+    refresh();
+  }
+  if (/[?&]lsatin=1/.test(location.search)) { // screenshot staging: satin lettering
+    const res = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 30, { type: "satin", density: 0.35, bold: true });
+    for (const o of res.objects) { o.color = "#1a5276"; state.objects.push(o); }
+    refresh();
+  }
+  if (/[?&]panel=1/.test(location.search)) { $("side").classList.add("open"); $("health").scrollIntoView({ block: "center" }); } // mobile screenshot staging
+  if (/[?&]ws=1/.test(location.search)) { const p = buildPattern(); if (p) fillWorksheet(p); } // worksheet staging
   resize();
   draw();
 
@@ -1086,6 +1594,219 @@
       const raw = localStorage.getItem("tatreez-autosave");
       if (!raw || !JSON.parse(raw).objects.length) throw new Error("autosave empty");
       localStorage.removeItem("tatreez-autosave");
+    });
+    t("transforms", () => {
+      state.selected = 0;
+      const o = state.objects[0];
+      const before = objBounds(o).slice();
+      $("scalepct").value = "120";
+      $("xscale").click();
+      const after = objBounds(state.objects[0]);
+      const rw = (after[2] - after[0]) / (before[2] - before[0]);
+      if (Math.abs(rw - 1.2) > 0.02) throw new Error("scale ratio " + rw);
+      $("xrot").value; $("rotdeg").value = "180";
+      $("xrot").click();
+      $("xmirrorh").click();
+      $("xcenter").click();
+      const c = objBounds(state.objects[0]);
+      if (Math.abs((c[0] + c[2]) / 2) > 0.5 || Math.abs((c[1] + c[3]) / 2) > 0.5) throw new Error("not centered");
+      undo(); undo(); undo(); undo();
+      const back = objBounds(state.objects[0]);
+      if (Math.abs((back[2] - back[0]) - (before[2] - before[0])) > 0.5) throw new Error("undo did not restore");
+      $("basting").click();
+      if (state.objects[state.objects.length - 1].kind !== "run") throw new Error("basting not added");
+      undo();
+    });
+    t("optimize-png-snap", () => {
+      const objs = [{ color: "#ff0000" }, { color: "#00ff00" }, { color: "#ff0000" }, { color: "#00ff00" }];
+      if (EMB.optimize.colorChanges(objs) !== 3) throw new Error("count");
+      const g = EMB.optimize.groupByColor(objs);
+      if (EMB.optimize.colorChanges(g) !== 1) throw new Error("group");
+      const p = buildPattern();
+      const cv2 = renderPreview(p, 300, 300);
+      if (cv2.toDataURL("image/png").length < 3000) throw new Error("preview empty");
+      $("snapgrid").checked = true;
+      const sp = snapPt([3.4, -2.6]);
+      if (sp[0] !== 3 || sp[1] !== -3) throw new Error("snap");
+      $("snapgrid").checked = false;
+      fillWorksheet(p);
+      if (!$("wstats").innerHTML.includes("الغرز")) throw new Error("worksheet stats");
+      if (!$("wimg").src.startsWith("data:image/png")) throw new Error("worksheet image");
+      if (($("wcolors").innerHTML.match(/<tr>/g) || []).length !== p.threads.length) throw new Error("worksheet colors");
+    });
+    t("photostitch", () => {
+      const w2 = 20, h2 = 20;
+      const d = new Uint8ClampedArray(w2 * h2 * 4);
+      const set = (x, y, r2, g2, b2) => { const i2 = (y * w2 + x) * 4; d[i2] = r2; d[i2 + 1] = g2; d[i2 + 2] = b2; d[i2 + 3] = 255; };
+      for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) set(x, y, 128, 128, 128);
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) set(x, y, 255, 255, 255);
+      for (let x = 12; x < 15; x++) set(x, 15, 0, 0, 0);
+      const norm = EMB.autodigitize.analyze(d, w2, h2, 10, 3, false);
+      const pho = EMB.autodigitize.analyze(d, w2, h2, 10, 3, false, { photo: true });
+      if (!(pho.length > norm.length)) throw new Error("photo keeps no extra detail");
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      if (lum(pho[0].color) < lum(pho[pho.length - 1].color)) throw new Error("not light-first");
+    });
+    t("blend-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-10, -10], [10, -10], [10, 10], [-10, 10]];
+      const blendObj = { kind: "fill", ring, color: "#ff0000", blend: true, blendColor: "#0000ff", density: 0.8, underlay: false };
+      state.objects.push(blendObj);
+      const p = buildPattern();
+      const t2 = p.threads.length;
+      const nB = objStitches(blendObj).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      const plainObj = { kind: "fill", ring, color: "#ff0000", density: 0.8, underlay: false };
+      state.objects.push(plainObj);
+      const p2 = buildPattern();
+      const nP = objStitches(plainObj).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      state.dirty = true; buildPattern();
+      if (t2 !== p2.threads.length + 1) throw new Error("blend must add exactly one thread");
+      // two interleaved passes at 2x density should cover like one pass at 1x
+      const ratio = nB / nP;
+      if (ratio < 0.8 || ratio > 1.4) throw new Error("blend coverage ratio " + ratio.toFixed(2));
+      // and the blend object must contain an internal color change
+      if (!objStitches(blendObj).some((s) => s.cmd === C.COLOR_CHANGE)) throw new Error("no internal color change");
+      if (state.objects.length !== before) throw new Error("object leak");
+    });
+    t("lettering-satin", () => {
+      const before = state.objects.length;
+      const res = EMB.lettering.toObjects("تطريز", "Noto Naskh Arabic", 16, { type: "satin", density: 0.35 });
+      if (!res.objects.length) throw new Error("satin lettering produced no objects");
+      if (res.objects.some((o) => o.kind !== "autosatin")) throw new Error("wrong object kind");
+      for (const o of res.objects) { o.color = "#333333"; state.objects.push(o); }
+      const p = buildPattern();
+      const n = p.stitches.filter((s) => s.cmd === C.STITCH).length;
+      if (n < 100) throw new Error("too few satin stitches: " + n);
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("run-styles", () => {
+      const before = state.objects.length;
+      const pts = [[-30, 0], [0, 8], [30, 0]];
+      const counts = {};
+      for (const style of ["single", "back", "triple"]) {
+        const o = { kind: "run", pts, color: "#111", runStyle: style, stitchLength: 3 };
+        state.objects.push(o);
+        counts[style] = objStitches(o).filter((s) => s.cmd === C.STITCH).length;
+        state.objects.pop();
+      }
+      if (!(counts.triple > counts.back && counts.back > counts.single)) throw new Error("style ordering " + JSON.stringify(counts));
+      if (counts.triple < counts.single * 2.4) throw new Error("triple too light");
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("motif-run", () => {
+      const before = state.objects.length;
+      const pts = [[-30, 0], [0, 8], [30, 0]];
+      const plain = { kind: "run", pts, color: "#111", stitchLength: 3 };
+      const wave = { kind: "run", pts, color: "#111", stitchLength: 3, motif: "wave" };
+      state.objects.push(plain);
+      const nP = objStitches(plain).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      state.objects.push(wave);
+      const nW = objStitches(wave).filter((s) => s.cmd === C.STITCH).length;
+      state.objects.pop();
+      if (nW < nP * 2) throw new Error("motif run too light " + nW + " vs " + nP);
+      const last = objStitches(wave).filter((s) => s.cmd === C.STITCH).pop();
+      if (last.x !== 30) throw new Error("motif run must end at path end");
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("contour-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-12, -12], [12, -12], [12, 12], [-12, 12]];
+      const o = { kind: "fill", ring, color: "#7d3c98", fillStyle: "contour", density: 1.0, underlay: false };
+      state.objects.push(o);
+      const pts = objStitches(o).filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 60) throw new Error("contour too light: " + pts.length);
+      if (pts.length > 8000) throw new Error("contour did not terminate");
+      for (const q of pts) {
+        if (q.x < -13.2 || q.x > 13.2 || q.y < -13.2 || q.y > 13.2) throw new Error("contour escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("stamps", () => {
+      const before = state.objects.length;
+      for (const name of Object.keys(EMB.stamps.SHAPES)) {
+        const ring = EMB.stamps.ring(name, 25);
+        if (ring.length < 6) throw new Error(name + " ring too small");
+        state.objects.push({ kind: "fill", ring, color: "#21618c" });
+      }
+      const p = buildPattern();
+      if (p.stitches.filter((s) => s.cmd === C.STITCH).length < 500) throw new Error("stamps too light");
+      state.objects.length = before;
+      state.dirty = true; buildPattern();
+    });
+    t("echo", () => {
+      const before = state.objects.length;
+      const ring = [];
+      for (let i = 0; i < 24; i++) { const a = (Math.PI * 2 * i) / 24; ring.push([8 * Math.cos(a), 8 * Math.sin(a)]); }
+      state.objects.push({ kind: "fill", ring, color: "#16a085" });
+      state.selected = state.objects.length - 1;
+      $("echocount").value = 3; $("echospace").value = 2;
+      $("echobtn").click();
+      if (state.objects.length !== before + 4) throw new Error("echo added " + (state.objects.length - before - 1));
+      const echos = state.objects.slice(before + 1);
+      if (!echos.every((o) => o.kind === "outline")) throw new Error("echo kind");
+      const areas = echos.map((o) => Math.abs(EMB.geom.polygonArea(o.ring)));
+      for (let i = 1; i < areas.length; i++) if (!(areas[i] > areas[i - 1])) throw new Error("echo rings must grow");
+      const p = buildPattern();
+      if (!p.stitches.some((s) => s.cmd === C.STITCH)) throw new Error("no stitches");
+      state.objects.length = before;
+      state.selected = -1;
+      state.dirty = true; buildPattern();
+    });
+    t("gradient-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-14, -14], [14, -14], [14, 14], [-14, 14]];
+      const o = { kind: "fill", ring, color: "#b03a5b", fillStyle: "gradient", fillAngle: 0, fillAngleEnd: 120, density: 0.8, underlay: false };
+      state.objects.push(o);
+      const pts = objStitches(o).filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 150) throw new Error("gradient too light: " + pts.length);
+      if (pts.length > 15000) throw new Error("gradient did not terminate");
+      for (const q of pts) {
+        if (q.x < -15.2 || q.x > 15.2 || q.y < -15.2 || q.y > 15.2) throw new Error("gradient escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("radial-fill", () => {
+      const before = state.objects.length;
+      const ring = [];
+      for (let i = 0; i < 32; i++) { const a = (Math.PI * 2 * i) / 32; ring.push([14 * Math.cos(a), 14 * Math.sin(a)]); }
+      const o = { kind: "fill", ring, color: "#d4a017", fillStyle: "radial", density: 0.8, underlay: false };
+      state.objects.push(o);
+      const cmds = objStitches(o);
+      const pts = cmds.filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 200) throw new Error("radial too light: " + pts.length);
+      if (cmds.some((s) => s.cmd === C.TRIM)) throw new Error("radial must not trim inside");
+      for (const q of pts) {
+        if (Math.hypot(q.x, q.y) > 14.4) throw new Error("radial escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
+    });
+    t("spiral-fill", () => {
+      const before = state.objects.length;
+      const ring = [[-14, -14], [14, -14], [14, 14], [-14, 14]];
+      const o = { kind: "fill", ring, color: "#5b8c5a", fillStyle: "spiral", density: 1.0, underlay: false };
+      state.objects.push(o);
+      const cmds = objStitches(o);
+      const pts = cmds.filter((s) => s.cmd === C.STITCH);
+      if (pts.length < 150) throw new Error("spiral too light: " + pts.length);
+      if (cmds.filter((s) => s.cmd === C.TRIM).length > 1) throw new Error("spiral trims inside");
+      for (const q of pts) {
+        if (q.x < -15.2 || q.x > 15.2 || q.y < -15.2 || q.y > 15.2) throw new Error("spiral escaped shape");
+      }
+      state.objects.pop();
+      if (state.objects.length !== before) throw new Error("object leak");
+      state.dirty = true; buildPattern();
     });
     const pass = results.filter((r) => r.startsWith("OK")).length;
     document.title = "SELFTEST " + pass + "/" + results.length + " " + results.join(" | ");

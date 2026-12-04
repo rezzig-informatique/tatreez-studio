@@ -192,7 +192,7 @@
 
   /* Fill stitches straight from a bitmap mask, at any angle.
    * Returns a list of stitch polylines (mm, y up, origin = image center). */
-  function maskFill(mask, w, h, pxPerMm, spacingMm, angleRad, maxStitchMm) {
+  function maskFill(mask, w, h, pxPerMm, spacingMm, angleRad, maxStitchMm, phaseMm) {
     const g = EMB.geom;
     const rows = [];
     const wMm = w / pxPerMm, hMm = h / pxPerMm;
@@ -204,7 +204,7 @@
       const py = Math.round(h / 2 - yMm * pxPerMm);
       return px >= 0 && py >= 0 && px < w && py < h && mask[py * w + px];
     };
-    for (let v = -R; v <= R; v += spacingMm) {
+    for (let v = -R + (phaseMm || 0); v <= R; v += spacingMm) {
       // line perpendicular direction (normal) = (-sa, ca); line direction = (ca, sa)
       let runStart = null;
       const fine = Math.min(0.2, spacingMm / 2);
@@ -283,7 +283,10 @@
   }
 
   /* Full pipeline: RGBA buffer -> region descriptors with traced rings (mm). */
-  function analyze(data, w, h, designWidthMm, kColors, skipBg) {
+  function analyze(data, w, h, designWidthMm, kColors, skipBg, opts2) {
+    const photo = !!(opts2 && opts2.photo);
+    const minArea = photo ? 0.5 : 2;   // photos keep small detail regions
+    const minHole = photo ? 0.5 : 1;
     const q = quantize(data, w * h, kColors, skipBg ? { skip: true } : null);
     const pxPerMm = w / designWidthMm;
     const regions = [];
@@ -291,11 +294,14 @@
       const comps = components(q.index, w, h, c);
       for (const pix of comps) {
         const areaMm2 = pix.length / (pxPerMm * pxPerMm);
-        if (areaMm2 < 2) continue; // ignore specks < 2 mm^2
+        if (areaMm2 < minArea) continue; // ignore specks
         const mask = maskFromComponent(pix, w, h);
         let ring = traceMask(mask, w, h);
-        if (ring.length < 4) continue;
+        if (ring.length < 4) continue; // sub-pixel specks never trace to a usable outline
+        const rawRing = ring;
         ring = simplify(ring, Math.max(1, pxPerMm * 0.25));
+        if (ring.length < 4) ring = rawRing; // never let simplify collapse a tiny region
+        if (ring.length < 4) continue;
         const ringMm = ring.map((pt) => [(pt[0] - w / 2) / pxPerMm, (h / 2 - pt[1]) / pxPerMm]);
         const ang = pcaAngle(pix, w);
         const per = EMB.geom.polygonPerimeter(ringMm);
@@ -305,7 +311,7 @@
         for (const hm of holeMasks) {
           const hpix = [];
           for (let k = 0; k < w * h; k++) if (hm[k]) hpix.push(k);
-          if (hpix.length / (pxPerMm * pxPerMm) < 1) continue; // holes under 1 mm2 ignored
+          if (hpix.length / (pxPerMm * pxPerMm) < minHole) continue; // tiny holes ignored
           const hr = simplify(traceMask(hm, w, h), Math.max(1, pxPerMm * 0.25));
           if (hr.length >= 4) holeRings.push(hr.map((pt) => [(pt[0] - w / 2) / pxPerMm, (h / 2 - pt[1]) / pxPerMm]));
         }
@@ -322,7 +328,13 @@
         });
       }
     }
-    regions.sort((a, b) => b.areaMm2 - a.areaMm2);
+    if (photo) {
+      // photostitch layering: light colors sew first, dark details last
+      const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+      regions.sort((a, b) => lum(b.color) - lum(a.color));
+    } else {
+      regions.sort((a, b) => b.areaMm2 - a.areaMm2);
+    }
     return regions;
   }
 

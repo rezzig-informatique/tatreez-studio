@@ -10,6 +10,8 @@ r("./palette.js");
 r("./stitchgen.js");
 r("./autodigitize.js");
 r("./satinauto.js");
+r("./optimize.js");
+r("./stamps.js");
 r("./formats/dst.js");
 r("./formats/exp.js");
 r("./formats/jef.js");

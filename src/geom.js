@@ -94,7 +94,7 @@
   }
 
   /* Offset a closed ring outward by d mm (miter-ish, clamped). */
-  function offsetRing(ring, d) {
+  function offsetRing(ring, d, bevel) {
     const n = ring.length;
     if (n < 3 || d === 0) return ring.map((p) => p.slice());
     const ccw = polygonArea(ring) > 0 ? 1 : -1;
@@ -108,6 +108,13 @@
       e2 = [e2[0] / l2, e2[1] / l2];
       let n1 = [e1[1] * ccw, -e1[0] * ccw];
       let n2 = [e2[1] * ccw, -e2[0] * ccw];
+      if (bevel) {
+        // bevel join: both edge endpoints — no miter spikes at concave notches
+        out.push([p1[0] + n1[0] * d, p1[1] + n1[1] * d]);
+        const dot = e1[0] * e2[0] + e1[1] * e2[1];
+        if (dot < 0.999) out.push([p1[0] + n2[0] * d, p1[1] + n2[1] * d]);
+        continue;
+      }
       let m = [n1[0] + n2[0], n1[1] + n2[1]];
       let ml = Math.hypot(m[0], m[1]);
       if (ml < 1e-6) m = n1; else { m = [m[0] / ml, m[1] / ml]; }

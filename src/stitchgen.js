@@ -14,7 +14,10 @@
     underlay: true,      // edge walk + light zigzag/parallel layer
     trimAt: 5.0,         // mm jump length that earns a trim command
     satinMax: 12.0,      // mm max single satin stitch before splitting
-    motif: "none",       // none | wave | zigzag | scallop | diamond (patterned fill rows)
+    motif: "none",       // none | wave | zigzag | scallop | diamond | chevron | rope
+    fillStyle: "tatami", // tatami | contour | gradient
+    fillAngleEnd: 135,   // gradient fill: row angle at the far side
+    runStyle: "single",  // single | back | triple (bean) — outline stitch styles
     cell: 2.2,           // mm cross-stitch cell size
     appliqueWidth: 2.5,  // mm applique cover border width
   };
@@ -28,16 +31,91 @@
     silk:    { density: 0.40, pullComp: 0.25, underlay: true,  stitchLength: 2.5 },
   };
 
+  /* Standard hoop sizes (mm). */
+  const HOOPS = [
+    { name: "١٠٠×١٠٠", w: 100, h: 100 },
+    { name: "١٣٠×١٨٠", w: 130, h: 180 },
+    { name: "٢٠٠×٢٠٠", w: 200, h: 200 },
+    { name: "٢٠٠×٣٠٠", w: 200, h: 300 },
+  ];
+
+  /* Design health analysis: stitch lengths, jumps, trims, time estimate. */
+  function analyzePattern(p, speedSpm) {
+    const m = M();
+    const C = m.CMD;
+    let prev = null;
+    let minLen = Infinity, maxLen = 0, sumLen = 0, nSt = 0, shortCount = 0;
+    let jumps = 0, trims = 0, changes = 0, stops = 0;
+    for (const s of p.stitches) {
+      if (s.cmd === C.STITCH) {
+        if (prev) {
+          const d = Math.hypot(s.x - prev[0], s.y - prev[1]);
+          if (d < minLen) minLen = d;
+          if (d > maxLen) maxLen = d;
+          sumLen += d;
+          nSt++;
+          if (d < 0.5) shortCount++;
+        }
+        prev = [s.x, s.y];
+      } else if (s.cmd === C.JUMP) { jumps++; prev = [s.x, s.y]; }
+      else if (s.cmd === C.TRIM) { trims++; prev = null; }
+      else if (s.cmd === C.COLOR_CHANGE) { changes++; prev = null; }
+      else if (s.cmd === C.STOP) { stops++; prev = null; }
+      else if (s.cmd === C.END) break;
+    }
+    const speed = speedSpm || 600;
+    // sew time: stitches / speed + ~6s per trim or color change or stop
+    const sec = (m.countStitches(p) / speed) * 60 + (trims + changes + stops) * 6;
+    return {
+      stitches: m.countStitches(p),
+      minLen: nSt ? minLen : 0,
+      maxLen,
+      avgLen: nSt ? sumLen / nSt : 0,
+      shortCount,
+      jumps, trims, changes, stops,
+      seconds: Math.round(sec),
+    };
+  }
+
   function opts(o) { return Object.assign({}, DEFAULTS, o || {}); }
 
   /* --- Running stitch along a polyline --- */
   function emitRun(p, pts, o) {
     o = opts(o);
     const g = G(), m = M();
+    // motif run: a decorative pattern (wave, scallop, ...) sewn along the path
+    if (o.motif && o.motif !== "none" && (o.runStyle || "single") === "single") {
+      const o2 = Object.assign({}, o, { density: Math.max(o.density, 1.5) }); // visible amplitude
+      m.travel(p, pts[0][0], pts[0][1], o.trimAt);
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (G().dist(pts[i], pts[i + 1]) < 1e-9) continue;
+        const mp = motifPoints(pts[i], pts[i + 1], o2, i);
+        for (const q of mp) m.stitch(p, q[0], q[1]);
+        m.stitch(p, pts[i + 1][0], pts[i + 1][1]);
+      }
+      return;
+    }
     const rs = g.resample(pts, o.stitchLength);
     if (rs.length < 2) return;
     m.travel(p, rs[0][0], rs[0][1], o.trimAt);
-    for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]);
+    if (o.runStyle === "triple") {
+      // bean stitch: every segment sewn three times (bold outline)
+      for (let i = 1; i < rs.length; i++) {
+        m.stitch(p, rs[i][0], rs[i][1]);
+        m.stitch(p, rs[i - 1][0], rs[i - 1][1]);
+        m.stitch(p, rs[i][0], rs[i][1]);
+      }
+    } else if (o.runStyle === "back") {
+      // backstitch: two steps forward, one back — overlapping classic look
+      if (rs.length < 3) { for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]); return; }
+      m.stitch(p, rs[2][0], rs[2][1]);
+      for (let i = 1; i < rs.length; i++) {
+        m.stitch(p, rs[i][0], rs[i][1]);
+        if (i + 2 < rs.length) m.stitch(p, rs[i + 2][0], rs[i + 2][1]);
+      }
+    } else {
+      for (let i = 1; i < rs.length; i++) m.stitch(p, rs[i][0], rs[i][1]);
+    }
   }
 
   /* --- Edge-walk underlay: stitch the ring offset slightly inward --- */
@@ -55,6 +133,27 @@
     const g = G(), m = M();
     const work = o.pullComp ? g.offsetRing(ring, o.pullComp) : ring;
     if (work.length < 3) return;
+    if (o.fillStyle === "contour") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitContour(p, work, o);
+    }
+    if (o.fillStyle === "gradient") {
+      if (o.underlay) {
+        const ang0 = (o.fillAngle * Math.PI) / 180;
+        const r0 = g.rotatePoly(work, -ang0);
+        emitScanRows(p, r0, (pt) => g.rotate(pt, ang0), g.ringBounds(r0), o.density * 2.5, o, true);
+        emitEdgeWalk(p, work, o);
+      }
+      return emitGradient(p, work, o);
+    }
+    if (o.fillStyle === "radial") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitRadial(p, work, o);
+    }
+    if (o.fillStyle === "spiral") {
+      if (o.underlay) emitEdgeWalk(p, work, o);
+      return emitSpiral(p, work, o);
+    }
     const ang = (o.fillAngle * Math.PI) / 180;
     const r = g.rotatePoly(work, -ang);
     const b = g.ringBounds(r);
@@ -70,7 +169,7 @@
 
   function emitScanRows(p, rotatedRing, rot, b, spacing, o, isUnderlay) {
     const g = G(), m = M();
-    let y = b[1] + spacing / 2;
+    let y = b[1] + spacing / 2 + (o.phase || 0);
     let row = 0;
     let prevExit = null;
     while (y <= b[3]) {
@@ -137,6 +236,24 @@
       let k = 1;
       for (let d = dl; d < L - 1e-9; d += dl, k++) {
         const off = (k % 2 === 1 ? amp : -amp) * flip;
+        pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
+      }
+    } else if (o.motif === "chevron") {
+      // row-synchronized zigzag: peaks align across rows -> chevron columns
+      const dl = P / 2;
+      let k = 1;
+      for (let d = dl; d < L - 1e-9; d += dl, k++) {
+        // phase from absolute position so adjacent rows share the lattice
+        const abs = (A[0] * dir[0] + A[1] * dir[1]) + d;
+        const ph = Math.floor(abs / (P / 2));
+        const off = (ph % 2 === 0 ? amp : -amp);
+        pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
+      }
+    } else if (o.motif === "rope") {
+      // two interleaved waves -> rope/cord look
+      const dl = P / 10;
+      for (let d = dl; d < L - 1e-9; d += dl) {
+        const off = amp * Math.sin((d / P) * 2 * Math.PI) + amp * 0.35 * Math.sin((d / P) * 4 * Math.PI + Math.PI / 2);
         pts.push([A[0] + dir[0] * d + nrm[0] * off, A[1] + dir[1] * d + nrm[1] * off]);
       }
     } else { // zigzag
@@ -280,6 +397,132 @@
     emitRun(p, work.concat([work[0]]), o);
   }
 
-  EMB.stitchgen = { DEFAULTS, PRESETS, opts, emitRun, emitFill, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique };
+  /* Contour fill: nested offset rings following the outline inward.
+   * Stops when the ring collapses or stops shrinking (concave shapes). */
+  function emitContour(p, ring, o) {
+    o = opts(Object.assign({}, o, { motif: "none", runStyle: "single", underlay: false }));
+    const g = G();
+    const step = Math.max(o.density, 0.25);
+    let cur = ring;
+    let area = Math.abs(g.polygonArea(ring));
+    for (let guard = 0; guard < 500 && cur && cur.length >= 3; guard++) {
+      emitRun(p, cur.concat([cur[0]]), o);
+      const next = g.offsetRing(cur, -step);
+      const a = Math.abs(g.polygonArea(next));
+      if (!(a < area - 1e-9) || a < step * step) break;
+      area = a;
+      cur = next;
+    }
+  }
+
+  /* Gradient fill: row angle sweeps from fillAngle to fillAngleEnd across the
+   * shape (measured along the mid-angle normal), in K bands. */
+  function emitGradient(p, ring, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    const a1 = (o.fillAngle * Math.PI) / 180;
+    const endDeg = o.fillAngleEnd != null ? o.fillAngleEnd : o.fillAngle + 90;
+    const a2 = (endDeg * Math.PI) / 180;
+    const amid = (a1 + a2) / 2;
+    const nrm = [-Math.sin(amid), Math.cos(amid)];
+    const b = g.ringBounds(ring);
+    const cs = [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]].map((pt) => pt[0] * nrm[0] + pt[1] * nrm[1]);
+    const tmin = Math.min.apply(null, cs), tmax = Math.max.apply(null, cs);
+    if (!(tmax > tmin)) return;
+    const K = Math.max(4, Math.min(24, Math.round((tmax - tmin) / (o.density * 8))));
+    for (let j = 0; j < K; j++) {
+      const t0 = tmin + ((tmax - tmin) * j) / K, t1 = tmin + ((tmax - tmin) * (j + 1)) / K;
+      const ang = a1 + ((a2 - a1) * (j + 0.5)) / K;
+      const r = g.rotatePoly(ring, -ang);
+      const rot = (pt) => g.rotate(pt, ang);
+      const rb = g.ringBounds(r);
+      let y = rb[1] + o.density / 2, row = 0;
+      while (y <= rb[3]) {
+        const xs = g.scanlineIntersections(r, y);
+        for (let i = 0; i + 1 < xs.length; i += 2) {
+          let a = [xs[i], y], c = [xs[i + 1], y];
+          if (row % 2 === 1) { const t = a; a = c; c = t; }
+          const A = rot(a), B = rot(c);
+          const t = ((A[0] + B[0]) / 2) * nrm[0] + ((A[1] + B[1]) / 2) * nrm[1];
+          if (t < t0 || t >= t1) continue;
+          const L = g.dist(A, B);
+          if (L < o.minStitch) continue;
+          const n2 = Math.max(1, Math.ceil(L / o.stitchLength));
+          m.travel(p, A[0], A[1], o.trimAt);
+          for (let k = 0; k <= n2; k++) m.stitch(p, A[0] + ((B[0] - A[0]) * k) / n2, A[1] + ((B[1] - A[1]) * k) / n2);
+        }
+        y += o.density;
+        row++;
+      }
+    }
+  }
+
+  /* Radial fill: rays stitched from the centroid outward, one per angular step,
+   * alternating direction so consecutive rays join near the rim. */
+  function emitRadial(p, ring, o) {
+    o = opts(o);
+    const g = G(), m = M();
+    const b = g.ringBounds(ring);
+    const c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+    const rMax = Math.max(b[2] - b[0], b[3] - b[1]) / 2;
+    if (!(rMax > 0)) return;
+    const centered = ring.map((pt) => [pt[0] - c[0], pt[1] - c[1]]);
+    const N = Math.max(12, Math.min(400, Math.round((Math.PI * rMax) / Math.max(o.density, 0.25))));
+    let prev = null;
+    for (let i = 0; i < 2 * N; i++) {
+      const a = (Math.PI * i) / N;
+      const r = g.rotatePoly(centered, -a);
+      const xs = g.scanlineIntersections(r, 0);
+      // the span crossing the axis with a positive extent (center must be inside)
+      let s1 = -1;
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        if (xs[k] <= 0 && xs[k + 1] > o.minStitch) { s1 = xs[k + 1]; break; }
+      }
+      if (s1 < 0) continue;
+      const rot = (pt) => [pt[0] * Math.cos(a) - pt[1] * Math.sin(a) + c[0], pt[0] * Math.sin(a) + pt[1] * Math.cos(a) + c[1]];
+      const rim = rot([s1, 0]), ctr = c;
+      const from = i % 2 === 0 ? ctr : rim, to = i % 2 === 0 ? rim : ctr;
+      if (!prev || g.dist(prev, from) > Math.max(o.stitchLength, 1.2)) m.travel(p, from[0], from[1], o.trimAt);
+      const L = g.dist(from, to);
+      const n2 = Math.max(1, Math.ceil(L / o.stitchLength));
+      for (let k2 = 0; k2 <= n2; k2++) m.stitch(p, from[0] + ((to[0] - from[0]) * k2) / n2, from[1] + ((to[1] - from[1]) * k2) / n2);
+      prev = to;
+    }
+  }
+
+  /* Spiral fill: nested offset rings like contour, but sewn as ONE continuous
+   * path — ring i forward, short radial connector, ring i+1 reversed. */
+  function emitSpiral(p, ring, o) {
+    o = opts(Object.assign({}, o, { motif: "none", runStyle: "single", underlay: false }));
+    const g = G(), m = M();
+    const step = Math.max(o.density, 0.25);
+    const rings = [ring];
+    let area = Math.abs(g.polygonArea(ring));
+    for (let guard = 0; guard < 500; guard++) {
+      const next = g.offsetRing(rings[rings.length - 1], -step);
+      if (next.length < 3) break;
+      const a = Math.abs(g.polygonArea(next));
+      if (!(a < area - 1e-9) || a < step * step) break;
+      area = a;
+      rings.push(next);
+    }
+    // stitch outermost ring closed, then serpentine inward
+    const VERTS = 200; // uniform vertex count so connectors stay radial and short
+    let first = true;
+    for (let i = 0; i < rings.length; i++) {
+      const closed = rings[i].concat([rings[i][0]]);
+      const per = g.polygonPerimeter(closed);
+      if (per < 1e-6) continue;
+      let pts = g.resample(closed, per / VERTS);
+      if (i % 2 === 1) pts = pts.slice().reverse();
+      if (i > 0) pts = pts.slice(1); // drop duplicate of the previous connector end
+      const rs = g.resample(pts, o.stitchLength);
+      if (rs.length < 2) continue;
+      if (first) { m.travel(p, rs[0][0], rs[0][1], o.trimAt); first = false; }
+      for (let k = 1; k < rs.length; k++) m.stitch(p, rs[k][0], rs[k][1]);
+    }
+  }
+
+  EMB.stitchgen = { DEFAULTS, PRESETS, HOOPS, opts, emitRun, emitFill, emitGradient, emitRadial, emitSpiral, emitContour, emitSatin, emitOutline, emitEdgeWalk, motifPoints, emitCross, emitApplique, analyzePattern };
   if (typeof module !== "undefined" && module.exports) module.exports = EMB.stitchgen;
 })(typeof self !== "undefined" ? self : globalThis);
