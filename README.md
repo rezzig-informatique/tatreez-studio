@@ -10,7 +10,7 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 
 | | |
 |---|---|
-| ![Editor v2.4: Arabic tools and stitch simulation / المحرر](docs/screenshots/ui-v2.4.png) | ![Design demo / عرض تصميم](docs/screenshots/demo-v2.4.png) |
+| ![Editor v2.5: Arabic tools and stitch simulation / المحرر](docs/screenshots/ui-v2.5.png) | ![Design demo / عرض تصميم](docs/screenshots/demo-v2.5.png) |
 | ![Editor: design, Arabic tools / المحرر](docs/screenshots/editor.png) | ![Ready shapes and fills / أشكال جاهزة وتعبئة](docs/screenshots/demo.png) |
 | ![Mobile layout / واجهة الهاتف](docs/screenshots/mobile.png) | |
 
@@ -54,6 +54,7 @@ Arabic-first embroidery and sewing design software. Free, fully offline, origina
 - **Whole-design scaling with stitch recalculation:** one button scales every object around the design center and stitches regenerate at the same density automatically — the ESA-file advantage in Wilcom (scaling without quality loss), because designs are stored as parametric objects, not frozen stitches. Raw/imported stitch objects scale geometrically only, with a clear warning.
 - **Short-stitch cleanup on import:** every opened stitch file (DST/EXP/JEF/PEC/PES/VP3/XXX) passes through a filter that drops stitches under 0.4 mm — the top cause of needle and thread breaks in downloaded designs. The open toast reports how many were removed; lock stitches (0.6 mm) and tacking are unaffected.
 - **Satin Smart Corners:** automatic detection of sharp bends in a satin column (over 40° across a 3 mm window) and mitring: inner-rail penetrations converge into the corner point and the stitches fan out of it — removes the bunched short stitches at the turn (27% fewer in our measurement), Wilcom-style. Works with pull compensation and underlay, toggleable in settings. Known limit: if the two rails' corner points are far out of alignment the fan triangle widens — keep corner points aligned.
+- **Short Stitching at narrow fill ends:** in tapered fill sections (rows narrower than 6 mm) stitches lengthen automatically up to 2.5x the nominal length, so narrow rows collapse into fewer, longer stitches instead of bunched short ones — the Wilcom Short Stitching idea. Measured on a tapered triangle: 12% fewer penetrations in the tip zone, wide areas completely unchanged. On by default, toggleable in settings. Underlay and motif fills are unaffected.
 - **Stitch-by-stitch simulation** with play/pause, speed, progress, dashed jumps, selectable hoop.
 - **Export, 7 formats:** DST (Tajima), PES v1 and PES v6 (Brother), JEF (Janome), EXP (Melco), VP3 (Husqvarna Viking/Pfaff), XXX (Singer). Every export is immediately re-read and stitch/color counts compared in the UI.
 - **Import** DST / EXP / JEF / PEC / PES (v1 and v6) / VP3 / XXX for viewing and simulation.
