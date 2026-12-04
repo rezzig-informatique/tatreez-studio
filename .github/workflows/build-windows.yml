@@ -34,20 +34,20 @@ jobs:
         run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win7-x64.${ext}"
       - name: Checksums
         shell: bash
-        run: cd release && sha256sum *-win7-x64.exe | tee SHA256SUMS-win7.txt
+        run: cd release && sha256sum *.exe | tee SHA256SUMS-win7.txt
       - uses: actions/upload-artifact@v4
         with:
           name: tatreez-studio-win7
           path: |
             release/*-win7-x64.exe
             release/SHA256SUMS-win7.txt
-      - name: Attach to GitHub Release
+      - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
         with:
           files: |
             release/*-win7-x64.exe
             release/SHA256SUMS-win7.txt
+          prerelease: true
 
   win10-11:
     name: Portable exe (Windows 10/11, current Electron)
@@ -69,17 +69,17 @@ jobs:
         run: npx electron-builder --win portable "-c.artifactName=tatreez-studio-${version}-win10-11-x64.${ext}"
       - name: Checksums
         shell: bash
-        run: cd release && sha256sum *-win10-11-x64.exe | tee SHA256SUMS-win10-11.txt
+        run: cd release && sha256sum *.exe | tee SHA256SUMS-win10-11.txt
       - uses: actions/upload-artifact@v4
         with:
           name: tatreez-studio-win10-11
           path: |
             release/*-win10-11-x64.exe
             release/SHA256SUMS-win10-11.txt
-      - name: Attach to GitHub Release
+      - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
         with:
           files: |
             release/*-win10-11-x64.exe
             release/SHA256SUMS-win10-11.txt
+          prerelease: true
